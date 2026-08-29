@@ -14,6 +14,12 @@ static void setColor(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void setup() {
+    // Boot indicator: green while setup() runs. This is the earliest the sketch
+    // gets control (the core has already initialised the clocks, USB, etc.), so
+    // it covers everything below — most visibly the USB CDC wait. Keep it as
+    // the first statement so any code added later to setup() stays covered.
+    setColor(0, 255, 0);
+
     // Not needed here: we build with CFG_DEBUG=1 (see platformio.ini), and at
     // that level the core already runs `if(!Serial) Serial.begin(115200);`
     // before calling setup() (cores/nRF5/main.cpp:57), so the USB CDC
@@ -29,20 +35,20 @@ void setup() {
         delay(10);
     }
 
-    setColor(0, 0, 0);  // LED off
-
     // random() is a deterministic pseudo-random sequence: without a seed every
     // reset produces the same colors. A0 (= D0) is left unconnected, so its
     // floating ADC reading is noisy enough to vary the sequence per boot.
     randomSeed(analogRead(A0));
 
     Serial.println("Weather station starting");
+
+    setColor(0, 0, 0);  // boot done, LED off
 }
 
 void loop() {
-    uint8_t r = random(256);  // random(n) returns 0..n-1
-    uint8_t g = random(256);
-    uint8_t b = random(256);
+    uint8_t r = min(random(5) * 64, 255);  // random(n) returns 0..n-1
+    uint8_t g = min(random(5) * 64, 255);
+    uint8_t b = min(random(5) * 64, 255);
 
     setColor(r, g, b);
     Serial.printf("LED ON  r=%u g=%u b=%u\n", r, g, b);

@@ -30,7 +30,9 @@ Every number below is tagged, because they are not equally trustworthy:
 
 ## 1. The Headline Finding: the Regulator Dominates Everything
 
-**The TLV62569 in the current BOM draws 35 µA quiescent, on its own.**
+**A commodity 3.3 V buck module — the TLV62569 is the worked example —
+draws 35 µA quiescent on its own.** That is what rules the whole class
+out of this design.
 
 From the TI datasheet Electrical Characteristics table, verbatim: [DS]
 
@@ -66,8 +68,16 @@ evaluation rather than recommendations:
   3×NiMH where the headroom is small anyway.
 
 Final part choice is a hardware decision, not made here — **since made:
-the TPS63900**, ≈ 92 % efficient at a 10 µA load, with the resulting
-budget in hardware-architecture.md §16.3.
+the TPS63900**, ≈ 92 % efficient at a 10 µA load.
+
+**But "the regulator dominates" is a statement about idle, and how much
+idle is worth depends on the device.** The same 35 µA costs the receiver
+~15 % of its runtime and costs a transmitter roughly two thirds of its
+life, because a transmitter has no display to refresh and no seconds-long
+RX window to pay for. Never evaluate a converter's idle current in the
+abstract — weigh it against that device's *active* budget. The
+per-device arithmetic and the resulting part choice are in
+hardware-architecture.md §16.3–§16.5.
 
 ### Two traps in regulator power accounting
 
@@ -520,7 +530,7 @@ Firmware-controllable items are settled; the hardware items are not.
 
 | Item | Idle | Tier |
 |---|---:|---|
-| **TLV62569 regulator quiescent** | **35 µA** | [DS] |
+| **TLV62569-class buck, quiescent** | **35 µA** | [DS] |
 | nRF52840, System ON + full RAM + RTC | 3.16 µA | [DS] |
 | P25Q16H flash, deep power-down | 1.0 µA | [DS] |
 | CC1101, power-down (`SPWD` strobe) | ~0.2 µA | [DS] |
@@ -530,8 +540,10 @@ Firmware-controllable items are settled; the hardware items are not.
 | SHT45 / BMP390 idle | small, unconfirmed | [TBM] |
 | XIAO board leakage (back-fed 3V3) | included in ~5 µA | [COM] |
 
-**The regulator is ~10× everything else combined.** Until it is replaced,
-measuring the rest precisely is of limited value.
+**A regulator of that class is ~10× everything else combined**, so with
+one fitted there is little value in measuring the rest precisely. With a
+nanoamp part the remaining rows *are* the idle budget, and the e-paper
+module below becomes the largest unknown in it.
 
 ### Two remaining firmware/hardware risks
 
@@ -599,8 +611,9 @@ any framework upgrade.
 
 ## 10. Open Items
 
-- [ ] Replace the TLV62569, or formally relax the ~10 µA target. **Blocks
-      the whole budget.**
+- [ ] Source a buck-boost regulator. Mandatory for the receiver on
+      voltage range alone; for the transmitters the choice sets ~80 % of
+      the budget (hardware-architecture.md §16.5).
 - [ ] Measure e-paper module idle current; decide on rail gating.
 - [ ] Measure awake and sleep current on battery with a real meter, and
       record the figures here.

@@ -76,7 +76,10 @@ Two identical transmitter units are used.
 
 ### Voltage Regulator
 
-See the shared **Voltage Regulator** section below.
+See the shared **Voltage Regulator** section below. This is the
+transmitter's single largest power decision: with no display to drive,
+~80 % of a transmitter's energy goes to idle, and a high-Iq regulator
+would be most of that (hardware-architecture.md §16.4).
 
 ---
 
@@ -141,39 +144,53 @@ above).
   - Input range: **1.8–5.5 V**
   - Efficiency at a 10 µA load: **≈ 92 %** — this, not quiescent
     current, is what sets standby drain at our idle load. See
-    hardware-architecture.md §16.3.
+    hardware-architecture.md §16.2.
   - Output current: up to 400 mA (peak system demand is ≈ 50 mA, so
     ample headroom)
   - TI explicitly lists **3S alkaline** as a target battery
-    configuration, which is exactly this design
+    configuration, which is exactly the receiver's pack
+
+### What each unit actually requires
+
+One part for all three units is the simplest BOM, but it is a
+recommendation and not a hard requirement — the two device types need
+different things from it (hardware-architecture.md §16.5):
+
+| | Receiver | Transmitter |
+|---|---|---|
+| Must hold 3.3 V down to 3.0 V in | **yes** — the e-paper panel | no — nothing in it cares |
+| Low quiescent current | desirable, ~15 % of runtime | **decisive**, ~80 % of its budget |
+| TPS63802 (11 µA Iq) | acceptable — costs ~5 % of runtime | poor — 8.5 yr vs shelf-life-limited |
+| TLV62569 (35 µA, buck only) | **no** — fails the voltage range | **no** — 3.4 yr vs a decade |
+
+If only a limited number of low-Iq parts can be sourced, they belong in
+the **transmitters**, not the receiver.
 
 ### Why not the TLV62569
 
 The TLV62569 is unsuitable on two independent grounds:
 
-1. **Quiescent current 35 µA.** The whole rest of the sleeping receiver
-   totals ≈ 10 µA. The regulator alone would have consumed more than
-   three times everything else combined, discarding most of the benefit
-   of choosing the nRF52840 for its 2.4 µA sleep current.
-2. **Buck-only, ~3.4 V minimum input for a 3.3 V output.** Three
+1. **Buck-only, ~3.4 V minimum input for a 3.3 V output.** Three
    alkaline AA cells fall below 3.4 V at roughly 60–70 % of capacity
    used. Below that the output simply follows the battery downward. The
    MCU, CC1101 and SHT45 all tolerate the sag; **the e-paper panel does
-   not.**
+   not.** This is the more serious of the two faults, and it disqualifies
+   the part for the receiver on its own.
+2. **Quiescent current 35 µA.** Against a receiver that idles at ~11 µA
+   and a transmitter that draws ~5.7 µA in total, the regulator becomes
+   the largest consumer in either device.
 
 The TPS63900 fixes both: it holds 3.3 V across the entire 4.5 V → 3.0 V
-discharge curve, and it replaces the TLV62569's fixed 35 µA draw with
-roughly 8 % conversion loss on a ~10 µA load — on the order of 1 µA
-instead of 35 µA.
+discharge curve, and it replaces the fixed 35 µA draw with roughly 8 %
+conversion loss on a ~10 µA load — on the order of 1 µA instead of 35.
 
 > **Practical caveat.** The TPS63900 is a QFN/SOT-563-class part, not
 > commonly sold as a hobbyist breakout the way the TLV62569 is. Small
 > TPS63900 breakout boards do exist from independent sellers, but
 > availability should be confirmed before committing. If no suitable
 > module can be sourced, the fallback is the **TPS63802** (buck-boost,
-> 11 µA Iq) — worse on standby than the TPS63900, but still ~3× better
-> than the TLV62569 and, critically, it still solves the voltage-range
-> problem.
+> 11 µA Iq) — it still solves the voltage-range problem, which is what
+> the receiver cannot do without.
 
 ### Open item — power entry into the XIAO
 

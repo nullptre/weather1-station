@@ -1,30 +1,22 @@
 # Weather Station Hardware Architecture Summary
 
-> **Verification status (2026-08-29).** This document has been checked
-> against vendor datasheets and the installed board-support package. The
-> overall architecture, component selection, bus sharing, GPIO budget,
-> and power-management reasoning all hold up. Corrections and additions
-> have been folded into the sections below.
+> ⚠️ **Before writing display firmware, read §11.** The e-paper module
+> carries three manufacturer handling rules, two of which destroy the
+> panel permanently if broken.
 >
-> **Unresolved items — do not treat these as decided:**
+> **Open items — do not treat these as decided:**
 >
-> 1.  **Regulator choice (§16.2).** The TLV62569 was disqualified
->     (35 µA Iq; cannot hold 3.3 V below ~3.4 V input). `devices.md` now
->     specifies the **TPS63900** buck-boost (1.8–5.5 V in, ≈ 92 %
->     efficient at a 10 µA load). This is a datasheet-based
->     recommendation — **availability and real-world standby current are
->     not yet verified.**
+> 1.  **Regulator (§16.2, §16.5).** The TPS63900 is a datasheet-based
+>     recommendation, not a validated choice — availability and
+>     real-world standby current are both unverified. §16.5 sets out what
+>     each device actually requires and where a cheaper part is fine.
 > 2.  **Power entry into the XIAO (§16.1).** BAT pad vs 3V3 pin is
 >     undecided, and the BAT pad interacts with the on-board Li-ion
 >     charger when USB-C is connected — which this design does routinely.
-> 3.  ~~Receiver SHT45.~~ **Resolved.** The receiver has **no**
->     temperature/humidity sensor and the transmitters have **no**
->     pressure sensor. May change later — see §8.
-> 4.  **E-paper handling rules (§11).** Three manufacturer constraints
->     were previously absent and two of them can permanently destroy the
->     panel. Firmware must honour them.
-> 5.  **GPIO budget is exactly full (§12).** 11 signals, 11 pads, zero
+> 3.  **GPIO budget is exactly full (§12).** 11 signals, 11 pads, zero
 >     spare. Freeze the assignment before assembly.
+> 4.  **433 MHz duty-cycle limits (§20)** have not been checked against
+>     local regulations.
 
 ## 1. Project Overview
 
@@ -45,13 +37,6 @@ A major design objective is **low power consumption**. Both transmitters
 and the receiver spend most of their time asleep. The devices wake only
 when measurements, radio transmission/reception, or display processing
 are required.
-
-The receiver initially included physical UI buttons. These were
-ultimately removed from the design because calibration and configuration
-are infrequent and can instead be performed through USB-C. This
-substantially simplifies the GPIO requirements and allows the low-power
-Seeed Studio XIAO nRF52840 Sense to remain the controller for the
-receiver.
 
 ## 2. System Architecture
 
@@ -83,39 +68,23 @@ considerably more energy than MCU sleep.
 
 ## 3. Controller: Seeed Studio XIAO nRF52840 Sense
 
-The selected controller for the receiver is the **Seeed Studio XIAO
-nRF52840 Sense** (PlatformIO board
-`seeed-xiao-afruitnrf52-nrf52840-sense`, variant
-`Seeed_XIAO_nRF52840_Sense`).
+All three devices use the **Seeed Studio XIAO nRF52840 Sense**
+(PlatformIO board `seeed-xiao-afruitnrf52-nrf52840-sense`, variant
+`Seeed_XIAO_nRF52840_Sense`). §17 records why, against the ESP32-S3
+alternative that was also considered.
 
-An ESP32-S3 was considered, including the XIAO ESP32-S3 Plus and larger
-ESP32-S3 development boards. The nRF52840 was ultimately selected
-primarily because of **lower sleep power consumption**.
+Board-level standby is a few microamps — independently measured at
+roughly **2.4 µA in System OFF ("deep sleep") and ~5 µA in System ON
+("light sleep")**, against Seeed's "<5 µA" headline. §3.1 lists the
+conditions required to actually reach those numbers. The figure
+applicable to this firmware is **~3.2 µA**: System ON with full RAM
+retention and the RTC running, which is what the Arduino core plus
+FreeRTOS give (`lessons-learned/power-budget-and-onboard-telemetry.md`
+§2).
 
-The XIAO nRF52840 can achieve board-level standby consumption of only a
-few microamps with an appropriately configured low-power setup —
-independently measured at roughly **2.4 µA in System OFF ("deep sleep")
-and ~5 µA in System ON ("light sleep")**. See §3.1 for the conditions
-required to actually reach those numbers. Seeed's own headline figure is
-"<5 µA". The XIAO ESP32-S3 family is approximately 14 µA-class in deep
-sleep by comparison.
-
-The nRF52840 also provides:
-
--   ARM Cortex-M4F MCU.
--   BLE support.
--   Native USB.
--   SPI.
--   I²C.
--   GPIO interrupts.
--   RTC/timer-based wakeup.
--   Very good low-power operating modes.
--   Sufficient processing capability for filtering, calibration
-    calculations, packet handling, and display generation.
-
-Wi-Fi is not required for the current weather-station architecture, so
-the ESP32-S3's Wi-Fi capability does not justify its higher standby
-consumption.
+The Cortex-M4F, native USB, SPI, I²C, GPIO interrupts and RTC wakeup
+cover everything this design needs, with ample headroom for calibration
+fitting, packet handling and display generation.
 
 ### 3.1 Sense Variant — Implications
 
@@ -161,17 +130,24 @@ The following conditions are required to reach the few-microamp figures
 quoted above, on either variant:
 
 -   Put the on-board 2 MB QSPI flash (P25Q16H) into deep power-down
-    (command `0xB9`). This is the single largest contributor if omitted.
-    Waking it again cannot go through the QSPI peripheral — see
-    lessons-learned/power-budget-and-onboard-telemetry.md §3c.
--   Enable the internal DC-DC regulator (`NRF_POWER->DCDCEN = 1`).
--   Power the board through the **BAT** pad, not the 3V3 pin
-    (see §16.1).
+    (command `0xB9`), **and** leave the QSPI peripheral disabled. These
+    are two separate savings worth ~17 µA and ~620 µA respectively;
+    waking the flash again cannot go through the QSPI peripheral — see
+    `lessons-learned/power-budget-and-onboard-telemetry.md` §3.
+-   Drive the Sense IMU and microphone supply pins low (above).
 -   Ensure no external peripheral is back-powered or left driving a pin
     during sleep.
 
-The board's own 3.3 V LDO accounts for roughly 2.5 µA of the total and
-cannot be removed without modifying the board.
+The published 2.4 µA figure was taken with the board powered through the
+**BAT** pad; the 3V3 route is unvalidated (§16.1). The board's own 3.3 V
+LDO accounts for roughly 2.5 µA of the total and cannot be removed
+without modifying the board.
+
+The internal DC-DC regulator (`NRF_POWER->DCDCEN`) is a separate
+question: it roughly halves *active* current, which matters for the
+transmitter's wake path (§16.4), but does little for sleep. It requires
+the DCC/DEC4 inductors to be populated — unconfirmed on this board, and
+setting the bit without them makes the supply unstable.
 
 ## 4. Receiver Hardware
 
@@ -446,6 +422,11 @@ refresh per five minutes this averages ≈ 80 µA — comparable to the radio
 RX window (§18) and far larger than MCU sleep current. Refresh rate is a
 first-order power decision, not a cosmetic one.
 
+The firmware should therefore suppress refreshes that would redraw an
+identical scene: a new reading that rounds to the same displayed values
+buys nothing and costs 6.7 µAh. The rules below bound that optimisation
+from both sides.
+
 ### Mandatory Panel-Handling Rules
 
 These are hard constraints from the manufacturer, not preferences.
@@ -459,10 +440,9 @@ Violating them causes **permanent, unrepairable** panel damage:
     constrains the receive schedule: with two transmitters reporting
     every 5 minutes, the receiver must **coalesce both readings into a
     single refresh**, not refresh once per received packet.
--   **The panel must be refreshed at least once every 24 hours.** This
-    bounds the "skip the refresh if nothing changed" optimisation in
-    §22 — the firmware needs a forced-refresh watchdog so a static scene
-    cannot suppress updates indefinitely.
+-   **The panel must be refreshed at least once every 24 hours.** The
+    firmware needs a forced-refresh watchdog so a static scene cannot
+    suppress updates indefinitely.
 -   If partial refresh is used, a **full refresh must be performed
     periodically** to clear accumulated ghosting.
 -   Note that waking from panel sleep requires a full re-initialisation,
@@ -552,46 +532,25 @@ The important optimization is bus sharing:
 
 Without the shared SPI bus, the XIAO would not have enough pins.
 
-## 13. Physical Buttons --- Removed
+## 13. Physical Buttons — Rejected
 
-An earlier design included approximately five receiver buttons:
+A five-button UI (up / down / left / right / OK) does not fit the GPIO
+budget (§12) and would need an I²C PCF8574 expander to exist at all.
 
--   UP.
--   DOWN.
--   LEFT.
--   RIGHT.
--   OK.
+That works technically and is still not worth it. The receiver operates
+autonomously, and user interaction is limited to infrequent calibration
+and maintenance, which USB-C already serves (§14). Buttons would add a
+module, wiring, enclosure complexity, firmware, failure points and
+possibly standby current for no everyday benefit.
 
-Because the XIAO does not have enough GPIOs for all receiver peripherals
-plus these buttons, an I²C PCF8574 GPIO expander was considered.
-
-This would work technically, but it was decided that physical buttons
-are unnecessary.
-
-The receiver normally operates autonomously, and user interaction is
-expected primarily for infrequent calibration and maintenance.
-
-Adding buttons would introduce:
-
--   Additional PCB/module.
--   Additional wiring.
--   Additional enclosure complexity.
--   Additional firmware.
--   Possible additional standby current.
--   More failure points.
--   GPIO pressure.
-
-without providing significant everyday benefit.
-
-The PCF8574 and physical buttons are consequently **not part of the
-current design**.
+Leaving them out is also what makes the rest of the design fit: it frees
+the pin that now carries the CC1101 GDO0 interrupt (§6).
 
 ## 14. USB-C Configuration and Calibration
 
-The XIAO's USB-C connection will serve as the maintenance interface.
-
-When calibration or configuration is required, the receiver can be
-connected to a computer.
+The XIAO's USB-C connection is the maintenance interface, standing in
+for the physical controls that §13 rejects: firmware flashing, serial
+logs, diagnostics, and reading or editing stored calibration.
 
 The firmware can expose a simple serial command interface, for example:
 
@@ -607,19 +566,9 @@ reboot
 
 The exact protocol can be designed later.
 
-USB can also be used for:
-
--   Firmware flashing.
--   Debugging.
--   Serial logs.
--   Diagnostics.
--   Reading stored measurements.
--   Calibration management.
--   Configuration changes.
--   Development and testing.
-
 This keeps the autonomous battery-powered hardware minimal while still
-providing a powerful engineering interface when necessary.
+providing a full engineering interface when one is attached. Note that
+attaching it invalidates power measurements (§16).
 
 ## 15. Calibration Storage
 
@@ -649,44 +598,25 @@ this is useful.
 
 ## 16. Power Supply
 
-The receiver is intended to operate from **3 × AA batteries**.
-
-The battery voltage must be converted to the 3.3 V rail required by the
-electronics.
+The receiver runs from **3 × AA**; each transmitter runs from **3 × AAA
+lithium primary** (or NiMH). Both need a 3.3 V rail derived from a pack
+whose voltage falls steadily as it discharges.
 
 Regulator losses matter more here than in a mains-powered design,
-because the receiver spends most of its lifetime sleeping and the
-regulator is in circuit the whole time.
+because every device spends nearly all of its life asleep and the
+regulator is in circuit the whole time. The regulator is also the one
+component whose cost differs sharply between the receiver and the
+transmitters: §16.3 and §16.4 work out the two budgets, and §16.5 draws
+the conclusion from them.
 
-Two distinct things need considering, and §16.3 keeps them apart: the
-regulator's own quiescent current, and its **conversion efficiency at
-the very light loads this system actually presents**. Quiescent current
-is a useful screening spec when shortlisting parts — a regulator whose
-Iq is already several times the sleeping load can never be efficient at
-that load. But once a nanoamp-class part is chosen, Iq drops out of the
-arithmetic entirely and efficiency at the real load is what determines
-battery life.
-
-The complete standby current includes:
-
--   MCU.
--   Voltage regulator.
--   CC1101 sleep current.
--   Sensor sleep currents.
--   E-paper board leakage.
--   Pull-up resistors.
--   LEDs, if any.
--   Other board-level leakage.
-
-The complete-system sleep current should eventually be verified
-experimentally with a current meter.
-
-Power measurements should be made with USB disconnected and the receiver
-powered exactly as it will be during normal battery operation.
+Complete-system sleep current should eventually be verified with a
+current meter, on battery, with USB disconnected — on USB the host's
+per-millisecond start-of-frame packets keep waking the CPU and the
+readings are meaningless.
 
 ### 16.1 Power Entry Into the XIAO — Unresolved
 
-The wiring concept in §23 shows "3.3 V regulator → nRF52840" without
+The wiring concept in §22 shows "3.3 V regulator → nRF52840" without
 specifying *which pin*. This matters and must be decided before
 assembly:
 
@@ -705,197 +635,270 @@ assembly:
 Neither option is currently validated. This is an open hardware
 question, not a settled decision.
 
-### 16.2 Regulator Selection
+### 16.2 What the Regulator Has To Do
 
-The **TLV62569** 3.3 V buck module is not suitable for this design. Two
-independent problems rule it out:
+Two independent requirements, and the two device types weight them very
+differently.
 
-**Problem 1 — quiescent current dominates the entire power budget.**
-The TLV62569's quiescent current is **35 µA typical**. Against an MCU
-that sleeps at 2.4 µA, the regulator alone would draw more than ten
-times the rest of the sleeping system combined:
+**Requirement 1 — hold 3.3 V across the whole discharge curve.** Only
+the e-paper panel actually needs a precise 3.3 V (§11). The nRF52840
+(1.7 V minimum), the CC1101 (1.8 V) and the SHT45 (1.08 V) all keep
+working far below any pack's end voltage. **This requirement binds on
+the receiver only.**
 
-``` text
-nRF52840 Sense, System OFF, flash powered down    ~2.4 µA
-CC1101 SLEEP state                                 ~0.2 µA
-BMP390 sleep                                       ~2 µA
-E-paper module standby (<0.017 mW)                 ~5 µA
-                                                  --------
-subtotal                                          ~10 µA
-TLV62569 quiescent current                        ~35 µA   <-- dominates
-                                                  --------
-total standby                                     ~45 µA
-```
+**Requirement 2 — cost almost nothing at idle.** Every device here idles
+at single-digit microamps of load, so a converter drawing tens of
+microamps of its own becomes the single largest consumer in the device.
+What that costs in runtime depends on how large the device's *active*
+energy is — and that differs by two orders of magnitude between the
+receiver and a transmitter. §16.3 and §16.4 quantify both.
 
-This does not invalidate the choice of the nRF52840 — but it does mean
-that **selecting the nRF52840 for its 2.4 µA sleep current and then
-pairing it with a 35 µA regulator discards most of the benefit.** The
-reasoning in §17 is sound; the parts list does not yet honour it.
+**Screen on Iq, budget on efficiency.** Quiescent current is the right
+spec for shortlisting: a regulator whose Iq already exceeds the sleeping
+load can never be efficient at that load. But it is the wrong spec for
+the budget once a nanoamp-class part is fitted, because datasheet Iq is
+the converter's *no-load, not-switching* current and the part is never
+in that state for long. Under a real load it runs in PFM — idling at
+nanoamps while the output capacitor supplies the load, then firing a
+burst of switching pulses to recharge it. What the burst cycle costs is
+set by light-load **efficiency**, not by Iq.
 
-**Problem 2 — a buck converter cannot hold 3.3 V from 3 × AA.**
-The TLV62569 is step-down only, with a stated usable input range of
-about 3.4--5.5 V for a 3.3 V output. Three alkaline AA cells run:
-
-``` text
-4.5 V fresh  ->  3.4 V at roughly 60-70% of capacity used  ->  3.0 V flat
-```
-
-Below ~3.4 V the part enters 100% duty cycle and the output simply
-follows the input downward. The MCU (min 1.7 V) and CC1101 (min 1.8 V)
-both tolerate this. **The e-paper panel does not** — it wants 3.3 V, and
-is the first thing that will misbehave. The practical effect is that a
-large fraction of the alkaline capacity is unusable for display updates.
-
-**Resolution — TPS63900.** `devices.md` specifies the **TPS63900**
-buck-boost converter instead:
+Candidate parts:
 
 ``` text
-Input range        1.8 - 5.5 V      covers 4.5 V fresh -> 3.0 V flat
-Efficiency         ~92% at 10 µA    the figure that governs standby
-Output current     up to 400 mA     vs ~50 mA peak demand
+part        topology     input range   idle cost at VIN        req. 1
+---------   ----------   -----------   ---------------------   ------
+TPS63900    buck-boost   1.8 - 5.5 V   nanoamp Iq, ~92% @10µA   met
+TPS63802    buck-boost   1.8 - 5.5 V   11 µA Iq                 met
+TLV62569    buck only    ~3.4 - 5.5 V  35 µA Iq                 FAILS
 ```
 
-TI explicitly lists **3S alkaline** among the target battery
-configurations for this part, which is exactly this design. It fixes
-both problems at once: it holds 3.3 V across the entire discharge curve,
-and at a 10 µA load it converts at ~92 % rather than burning a fixed
-35 µA regardless of what the load is doing.
+**Why the TLV62569 fails requirement 1.** It is step-down only and needs
+about 3.4 V in for a 3.3 V out. Three alkaline AA cells run 4.5 V fresh
+→ 3.4 V at roughly 60–70 % of capacity used → 3.0 V flat. Below ~3.4 V
+the part goes to 100 % duty cycle and the output simply follows the
+input down. That is survivable for the MCU and radio and fatal for the
+display, so roughly a third of the alkaline capacity becomes unusable
+for display updates. This is the more serious of its two faults; its
+35 µA Iq is the lesser one.
 
-**Why efficiency and not quiescent current.** The TPS63900's datasheet
-Iq is nanoamp-class, but that figure does not describe this system: it
-is the converter's *no-load, not-switching* current. Under a real ~10 µA
-load the part runs in PFM — it idles at nanoamps while the output
-capacitor supplies the load, then fires a short burst of switching
-pulses to recharge it, then idles again. It is never in the no-load
-state for long, so what the burst cycle costs is set by light-load
-efficiency. Iq is worth checking when shortlisting parts, and worth
-nothing in the budget once a nanoamp-class part is fitted.
+TI lists **3S alkaline** among the TPS63900's target battery
+configurations, which is exactly the receiver's pack.
 
-Two caveats carried over from `devices.md`:
+**Fresh-lithium headroom.** Lithium primary cells sit near 1.8 V
+open-circuit, so a fresh 3-cell transmitter pack can reach ≈ 5.4 V —
+inside the 5.5 V maximum of both buck-boost candidates, but with little
+margin. Verify before first power-up.
 
--   The TPS63900 is not commonly sold as a hobbyist breakout the way the
-    TLV62569 is. Availability should be confirmed before committing. The
-    fallback is the **TPS63802** (11 µA Iq) — worse on standby, but it
-    still solves the voltage-range problem, which is the more serious of
-    the two faults.
--   Fresh lithium primary cells sit near 1.8 V open-circuit, so a fresh
-    3-cell transmitter pack can reach ≈ 5.4 V — inside the TPS63900's
-    5.5 V maximum, but with little margin. Verify before first power-up.
+### 16.3 Receiver Power Budget
 
-### 16.3 Indicative Power Budget
-
-Rough averages for the receiver, to establish which optimisations
-actually matter. These are **load-side** figures — current drawn from
-the 3.3 V rail, downstream of the regulator:
+Averages for the receiver. These are **load-side** figures — current
+drawn from the 3.3 V rail, downstream of the regulator:
 
 ``` text
-CC1101 RX window   16 mA x 2 s per 300 s      ~107 µA   <-- largest
-E-paper refresh    8 mA x 3 s per 300 s        ~80 µA   <-- second
-Everything else asleep                         ~10 µA
-                                              ---------
-load on the 3.3 V rail                        ~197 µA
+CC1101 RX window     16 mA x 2 s per 300 s        ~107 µA   <-- largest
+E-paper refresh      8 mA x 3 s per 300 s          ~80 µA   <-- second
+
+idle   nRF52840 System ON, full RAM retention      ~3.2 µA
+       P25Q16H flash in deep power-down            ~1.0 µA
+       CC1101 SLEEP state                          ~0.2 µA
+       BMP390 sleep                                  ~2 µA
+       e-paper module standby (<0.017 mW)            ~5 µA
+                                                  ---------
+                                                   ~11 µA
+                                                 ----------
+load on the 3.3 V rail                            ~198 µA
 ```
 
-**Converting to battery current.** The figure above is not what the
-cells see, and the difference is not a rounding error. Load current is
-drawn at 3.3 V; battery current is drawn at the pack voltage, which
-starts at 4.5 V and ends at 3.0 V. Power is what is conserved, so:
+The regulator's own quiescent current does **not** belong in that
+column: it is drawn at VIN, on the other side of the converter, and adds
+to the battery current below rather than to the rail load.
+
+**Converting to battery current.** Load current is drawn at 3.3 V;
+battery current is drawn at the pack voltage, which starts at 4.5 V and
+ends at 3.0 V. Power is what is conserved, so:
 
 ``` text
-I_batt = (3.3 V x I_load) / (efficiency x V_pack)
+I_batt = (3.3 V x I_load) / (efficiency x V_pack)  +  regulator Iq
 ```
 
-At ~197 µA of load (≈ 650 µW) and ~90 % blended efficiency:
+At ~198 µA of load (≈ 650 µW), with a nanoamp-Iq converter:
 
 ``` text
 fresh    V_pack 4.5 V    buck mode      ~160 µA from the cells
 mid      V_pack 3.6 V    near unity     ~200 µA
-flat     V_pack 3.0 V    boost mode     ~240 µA
+flat     V_pack 3.0 V    boost mode     ~250 µA
 ```
-
-Boost-mode efficiency is typically a few points below buck, so treat
-~250 µA as the realistic end-of-life figure rather than 240.
 
 Note the direction: with fresh cells the pack supplies **less** current
 than the load draws, because the converter trades voltage for current.
-Standby behaves the same way — the ~10 µA sleeping load costs about
-8 µA from the cells when fresh, rising to about 13 µA when flat.
+Standby behaves the same way — the ~11 µA sleeping load costs about
+9 µA from the cells when fresh, rising to ~15 µA when flat.
 
 Both easy mistakes here — treating Iq as the standby cost, and summing
 rail-side load with VIN-side quiescent — are written up in
 `lessons-learned/power-budget-and-onboard-telemetry.md` §1.
 
-Averaged across the discharge curve the pack supplies roughly **200 µA**.
-Against ~2500 mAh of usable AA capacity that is about **12 500 hours, or
-~1.4 years** of operation.
+Averaged across the discharge curve the pack supplies roughly **200 µA**
+against ~2500 mAh of usable AA capacity. What the regulator's idle
+current is worth, holding everything else fixed:
 
-For comparison, the TLV62569 would have added its fixed 35 µA on top of
-the same conversion loss — roughly 235 µA at mid-discharge against
-200 µA. The swap is worth about 15 % of total system consumption for
-zero design complexity. (It would also have stopped regulating entirely
-below ~3.4 V, which remains the more serious of its two faults.)
+``` text
+regulator     battery drain    runtime      cost
+-----------   -------------   ---------   ---------------
+nanoamp Iq         201 µA      1.42 yr    --
+11 µA Iq           212 µA      1.34 yr    -5%,  -27 days
+35 µA Iq           236 µA      1.21 yr    -15%, -77 days
+```
 
-The ordering is the durable result and it does not change: the RX window
-and the display refresh together are ~95 % of the budget. This confirms
-the principle stated in §18 — shortening the RX window and suppressing
-unnecessary display refreshes are worth far more than the last few
-microamps of MCU sleep current, or any further regulator shopping.
+**Idle is only ~6 % of the receiver's load, so the regulator is a
+second-order choice here.** The RX window and the display refresh
+together are ~95 % of the budget, which is the durable result and
+confirms the principle in §18: shortening the RX window and suppressing
+unnecessary refreshes are worth far more than microamps of standby.
 
-## 17. Why nRF52840 Was Selected Instead of ESP32-S3
+That ordering holds only while the active side stays this expensive. The
+2 s RX window is a placeholder that §18 argues should be ~100 ms, and
+as the active side shrinks the regulator's share grows:
+
+``` text
+receiver configuration        load     nanoamp    35 µA Iq   penalty
+---------------------------  -------  ---------  ----------  -------
+RX 2 s,    refresh 5 min      198 µA   1.42 yr    1.21 yr     -15%
+RX 100 ms, refresh 5 min       96 µA   2.91 yr    2.14 yr     -26%
+RX 100 ms, refresh 15 min      43 µA   6.51 yr    3.62 yr     -44%
+```
+
+So "idle doesn't matter much" is a statement about the *current*
+firmware, not about the hardware. Optimising the radio schedule promotes
+the regulator up the list.
+
+### 16.4 Transmitter Power Budget
+
+The transmitter inverts the picture. There is no display, and one
+transmission is far cheaper than one receive window — a packet costs
+milliseconds where the receiver's guard window costs seconds. The
+per-cycle timings below are firmware estimates, not measurements, and
+the wake time in particular should be checked once the transmitter
+firmware exists:
+
+``` text
+per 300 s cycle, charge drawn from the 3.3 V rail
+  MCU awake              6 mA x 25 ms          150 µA·s
+  SHT45 measurement      5 mA x 8.2 ms          41 µA·s
+  CC1101 TX, max power  34 mA x 5 ms           170 µA·s
+  CC1101 idle / PLL cal 1.7 mA x 2 ms            3 µA·s
+                                             ----------
+                                              ~364 µA·s  ->  ~1.2 µA avg
+
+idle between cycles
+  nRF52840 System ON, full RAM retention        ~3.2 µA
+  P25Q16H flash in deep power-down              ~1.0 µA
+  CC1101 SLEEP state                            ~0.2 µA
+  SHT45 idle (0.4 µW)                           ~0.1 µA
+                                              ---------
+                                               ~4.5 µA
+
+load on the 3.3 V rail                          ~5.7 µA   idle is ~80%
+```
+
+Against ~1200 mAh of AAA lithium primary capacity at a mid-pack 4.3 V:
+
+``` text
+regulator     battery drain    runtime    idle+Iq share of drain
+-----------   -------------   ---------   ----------------------
+nanoamp Iq         5.1 µA      26.6 yr             79%
+11 µA Iq          16.1 µA       8.5 yr             93%
+35 µA Iq          40.1 µA       3.4 yr             97%
+```
+
+**On the transmitter the regulator is essentially the entire power
+budget.** A 35 µA part is seven times everything else in the device
+combined and turns a pack that would otherwise outlive its own shelf
+life into a 3.4-year consumable. For scale, 1 %/yr self-discharge on
+that pack is only ~1.4 µA-equivalent, so with a nanoamp part the
+**cells' own chemistry, not the circuit, becomes the limit** — plan on a
+decade rather than the arithmetic's 26 years.
+
+**Awake time is the other first-order variable.** At ~6 mA, every extra
+100 ms of wake time per cycle costs ~2 µA — nearly half the entire idle
+budget. A transmitter that cold-boots from System OFF and runs a full
+Arduino init every cycle can easily spend more energy awake than asleep.
+Keep the MCU in System ON with RTC wake, and keep the wake path short.
+
+### 16.5 Regulator Choice, Per Device
+
+**The TPS63900 is the recommended part, not a hard requirement.** What
+each device actually needs:
+
+-   **Receiver.** Requirement 1 is binding — a buck-boost (or another
+    topology that holds 3.3 V down to 3.0 V input) is mandatory, because
+    the e-paper panel is the least tolerant component of a sagging rail.
+    Requirement 2 is second-order here: even a 35 µA part costs only
+    ~15 % of runtime. So the **TPS63802 is a perfectly acceptable
+    substitute** — its 11 µA costs ~27 days out of a 1.4-year pack, and
+    it solves the requirement that actually matters. The TLV62569 is
+    excluded on requirement 1 alone.
+-   **Transmitters.** Requirement 1 does not apply — nothing in a
+    transmitter cares about a sagging rail. Requirement 2 is close to
+    the whole decision: ~3.4 years with a 35 µA part against a
+    shelf-life-limited decade with a nanoamp one. **This is where the
+    TPS63900 earns its price**, and where a high-Iq part should be
+    refused.
+
+Fitting the same TPS63900 in all three units is the simplest answer and
+the current plan (`devices.md`), but a mixed BOM is legitimate: if only
+one low-Iq part can be sourced, it belongs in the transmitters.
+
+Worth evaluating for the transmitters specifically: their only reason to
+carry a regulator at all is to cap the fresh pack's ≈ 5.4 V against the
+nRF52840's 3.6 V absolute maximum. A cell count or supply topology that
+stays inside 1.8–3.6 V without conversion removes the regulator — and
+therefore its entire idle cost — from the dominant term of the
+transmitter budget. Not yet analysed; the cell chemistry and its
+end-of-life voltage decide whether it is viable.
+
+## 17. Why nRF52840 Instead of ESP32-S3
 
 An ESP32-S3 was considered because larger ESP32-S3 development boards
-expose many GPIO pins.
+expose many more GPIO pins.
 
-The XIAO ESP32-S3 Plus was also investigated. It exposes **9 additional
-GPIOs on castellated SMD pads on the underside of the board** (23 pins
-total: 11 through-hole GPIO, 9 SMD castellations, 3 power). Using them
-requires surface-mounting the board to a carrier PCB rather than using
-header pins, but it does **not** require a mating board-to-board
-connector.
+**The GPIO objection turns out to be weak.** The XIAO ESP32-S3 Plus
+exposes 9 additional GPIOs on castellated SMD pads underneath (23 pins
+total: 11 through-hole, 9 castellations, 3 power). Using them requires
+surface-mounting the board to a carrier PCB rather than socketing it,
+but needs no mating board-to-board connector. (The fine-pitch B2B
+connector belongs to the ESP32-S3 *Sense*, where it carries the camera
+module.) The same castellated arrangement exists on the **XIAO nRF52840
+Sense Plus**, which is the relevant escape hatch here (§12).
 
-(The fine-pitch B2B expansion connector belongs to the XIAO ESP32-S3
-**Sense**, where it carries the camera module — not to the Plus.)
-The GPIO-access objection to the Plus is therefore weak, and the
-decision against the ESP32-S3 rests on standby current alone.
+A larger ESP32-S3 DevKit would also solve the GPIO problem, but
+development boards carry permanently powered circuitry — power LEDs,
+USB-to-UART bridges, RGB LEDs, regulators with nontrivial Iq — so
+board-level deep-sleep consumption is often far worse than the chip's
+own specification.
 
-The same castellated-pad arrangement exists on the **XIAO nRF52840
-Plus / Sense Plus**, which is the more relevant option here (see §12).
+**The decision therefore rests on standby current alone.** The XIAO
+ESP32-S3 family is itself well optimised at ~14 µA deep sleep; the XIAO
+nRF52840 reaches ~2.4 µA. Wi-Fi is not required, so nothing offsets the
+~12 µA difference.
 
-A larger ESP32-S3 DevKit solves the GPIO problem but introduces another
-concern: development boards frequently contain permanently powered
-circuitry such as:
+What that ~12 µA is worth differs sharply by device, for exactly the
+reason the regulator choice does (§16.5):
 
--   Power LEDs.
--   USB-to-UART bridges.
--   Regulators with nontrivial quiescent current.
--   RGB LEDs.
--   Other support circuitry.
+-   **Receiver** — ~12 µA against a ~198 µA load is ~6 %. Real, but far
+    smaller than the RX window (~107 µA) or the display refresh
+    (~80 µA). Standby current is not what decides the receiver's battery
+    life, and this section should not be treated as load-bearing for it.
+-   **Transmitter** — ~12 µA is roughly **three times the transmitter's
+    entire 5.7 µA load** (§16.4). It would take pack drain from ~5 µA to
+    ~15 µA, moving the device back from shelf-life-limited to
+    consumption-limited. Here the choice is decisive.
 
-Consequently, board-level deep-sleep consumption can be substantially
-higher than the ESP32-S3 chip's own deep-sleep specification.
-
-The XIAO ESP32-S3 family itself is much better optimized and has
-approximately 14 µA-class deep-sleep consumption.
-
-However, the **XIAO nRF52840 can achieve only a few microamps of standby
-current** (~2.4 µA measured, versus ~14 µA for the ESP32-S3 class) — an
-advantage of roughly 12 µA.
-
-Because Wi-Fi is not required and the receiver spends most of its
-operating lifetime asleep, standby efficiency was chosen as the deciding
-factor.
-
-Therefore, **Seeed Studio XIAO nRF52840 Sense is the selected receiver
-controller**.
-
-> **Caveat on this reasoning.** The ~12 µA advantage being optimised for
-> here was smaller than the ~35 µA the originally-specified regulator
-> wasted (§16.2), and is far smaller than the ~107 µA spent in the RX
-> window (§16.3). The nRF52840 is still the right choice — it is
-> cheaper, simpler, and has no downside for this application given that
-> Wi-Fi is unnecessary — but standby current alone is a thinner
-> justification than this section implies. The decision should not be
-> treated as load-bearing for battery life until §16.2 is resolved.
+Therefore the **Seeed Studio XIAO nRF52840 Sense is used in all three
+devices**. It is also cheaper and simpler and has no drawback for this
+application, so the choice would stand even if the standby advantage
+were worth less than it is.
 
 ## 18. Important Power-Management Principle
 
@@ -1009,6 +1012,15 @@ CC1101 sleep
 MCU sleep
 ```
 
+**A transmitter is idle-dominated, unlike the receiver.** One
+transmission costs milliseconds where the receiver's guard window costs
+seconds, so ~80 % of a transmitter's energy is spent doing nothing at
+all (§16.4). Two consequences shape the firmware and the BOM: the
+regulator's quiescent current is the single largest term in the budget
+(§16.5), and the cycle must not cold-boot — every extra 100 ms of wake
+time per cycle costs ~2 µA, nearly half the entire idle budget. Sleep in
+System ON with RTC wake, and keep the wake path short.
+
 Each transmitter should have a unique device ID so the receiver can
 distinguish its packets.
 
@@ -1088,75 +1100,7 @@ Shared code is likely to become useful for:
 A future project layout should therefore consider a common library
 shared by `rx` and `tx`.
 
-## 22. Key Engineering Constraints
-
-### GPIO Count
-
-The XIAO nRF52840 has enough GPIOs for the current receiver architecture
-only because SPI and I²C are shared and physical buttons were
-eliminated.
-
-GPIO allocation should therefore be frozen and documented before final
-assembly.
-
-### Power Consumption
-
-The entire system is battery powered.
-
-Low-power design must include peripherals and regulators, not only MCU
-sleep modes.
-
-### Radio Synchronization
-
-Keeping the CC1101 continuously in RX would severely reduce battery
-life.
-
-The receiver must wake around expected transmitter slots.
-
-### Clock Drift
-
-Independent transmitter and receiver clocks will drift.
-
-The listening window needs sufficient guard time, or the firmware needs
-a synchronization/drift-correction strategy.
-
-Both ends run a 32.768 kHz crystal, so the drift is small — on the order
-of tens of milliseconds over a five-minute interval even with outdoor
-temperature swings. See §18 for the worked budget. The real constraint
-is not steady-state drift but **initial acquisition** after boot or
-after sync is lost.
-
-### E-Paper Update Energy
-
-E-paper consumes little energy while displaying a static image but
-considerably more during refresh.
-
-The receiver should therefore avoid unnecessary refreshes. For example,
-the display does not necessarily need to refresh if a newly received
-value would produce exactly the same displayed result.
-
-This optimisation is bounded on both sides by the panel's own rules
-(§11): refreshes must be **at least 180 s apart**, and the panel must be
-refreshed **at least once every 24 hours** regardless of whether
-anything changed. A forced-refresh timer is required.
-
-### Battery Voltage
-
-Three AA cells do not provide a constant voltage throughout their
-discharge cycle.
-
-The regulator must operate correctly across the complete expected
-battery-voltage range.
-
-### Debugging Versus Battery Operation
-
-USB connection changes the power environment.
-
-Power-consumption measurements should therefore be performed with USB
-disconnected and with the receiver powered exactly as it will be in
-normal operation.
-
-## 23. Current Receiver Wiring Concept
+## 22. Current Receiver Wiring Concept
 
 ``` text
                     3 × AA
@@ -1193,7 +1137,7 @@ normal operation.
                                    diagnostics
 ```
 
-## 24. Current Design Decision
+## 23. Current Design Decision
 
 The current receiver architecture is:
 
@@ -1207,11 +1151,21 @@ The current receiver architecture is:
     SHT45 later at no GPIO cost (§8).
 -   **User interface:** No physical buttons.
 -   **Configuration/calibration:** USB-C.
--   **Power:** 3 × AA batteries through a **TPS63900** wide-input
-    buck-boost regulator (§16.2). Availability is unconfirmed and the
+-   **Power:** 3 × AA batteries through a wide-input buck-boost
+    regulator. Buck-boost is **mandatory** here because the panel cannot
+    take a sagging rail; low quiescent current is merely desirable, so
+    the **TPS63900** is preferred and the **TPS63802** is acceptable at
+    roughly 5 % of runtime (§16.5). Availability is unconfirmed and the
     power-entry pin on the XIAO is still undecided (§16.1).
 -   **Operating strategy:** Deep sleep for the majority of the time,
     with scheduled wakeup around synchronized transmitter slots.
+    Shortening the RX window is the largest available saving (§18).
+
+Each transmitter is the same controller and radio plus an SHT45, on
+3 × AAA lithium primary. Its priorities are inverted: no display, so no
+rail-voltage constraint, and ~80 % of its energy goes to idle — which
+makes a **nanoamp-Iq regulator** and a short wake path the two decisions
+that matter (§16.4, §16.5).
 
 The architecture prioritizes **low standby consumption, minimal hardware
 complexity, long battery life, and reliable scheduled radio operation**

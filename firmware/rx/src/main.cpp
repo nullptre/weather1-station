@@ -258,11 +258,11 @@ void setup() {
     pinMode(LED_GREEN, OUTPUT);
     pinMode(LED_BLUE,  OUTPUT);
 
-    // Boot indicator: green while setup() runs. This is the earliest the sketch
+    // Boot indicator while setup() runs. This is the earliest the sketch
     // gets control (the core has already initialised the clocks, USB, etc.), so
     // it covers everything below — most visibly the USB CDC wait. Keep it as
     // the first statement so any code added later to setup() stays covered.
-    setLed(false, true, false);
+    setLed(false, false, true);
 
     // Ground the IMU and microphone supply rails before anything else runs.
     // They are floating until this point, which is the one state the board
@@ -347,8 +347,8 @@ void loop() {
     static uint32_t cycle = 0;
     cycle++;
 
-    // Blue, so a cycle is easy to tell apart from the green boot indicator.
-    setLed(false, false, true);
+    // Another color, so a cycle is easy to tell apart from the boot indicator.
+    setLed(false, true, false);
     Serial.printf("cycle %lu: awake, LED on\n", (unsigned long)cycle);
 
     flashWake();

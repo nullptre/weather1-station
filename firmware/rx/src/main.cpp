@@ -1,9 +1,12 @@
 #include <Arduino.h>
 #include <Adafruit_TinyUSB.h>
+#include <Adafruit_SPIFlashBase.h>
 
 // --- Experiment: periodic low-power sleep ------------------------------------
 //
-// One cycle = LED on for 1 s, then 10 s asleep, forever.
+// One cycle = LED on for 1 s, then 10 s asleep, forever. The on-board flash
+// chip is sent to deep power-down for the sleep and woken again afterwards,
+// where a read proves it survived.
 //
 // "Asleep" here is the nRF52840's System ON low-power mode: the CPU is halted
 // with a WFE instruction and only the 32.768 kHz RTC keeps ticking so it can be
@@ -14,6 +17,36 @@
 // the sketch from setup() instead of resuming.
 static const uint32_t AWAKE_MS = 1000;   // LED on
 static const uint32_t SLEEP_MS = 10000;  // asleep, LED off
+
+// --- On-board QSPI flash -----------------------------------------------------
+//
+// The XIAO nRF52840 carries a 2 MB Puya P25Q16H flash chip wired to the
+// nRF52840's QSPI peripheral (the PIN_QSPI_* pins in the board's variant.h).
+// Nothing in this sketch stores anything there yet, but an idle flash chip
+// still sits in standby drawing ~15 uA, which is a lot next to a sleeping MCU.
+//
+// Only the transport layer of Adafruit's SPIFlash library is used — raw chip
+// commands plus reads — so the SdFat filesystem it can also provide never gets
+// compiled in.
+static Adafruit_FlashTransport_QSPI flashTransport;  // uses the PIN_QSPI_* pins
+static Adafruit_SPIFlashBase flash(&flashTransport);
+
+// The XIAO's chip is not in the library's built-in list (that one only covers
+// chips used on Adafruit boards), so hand it over explicitly. P25Q16H is a
+// ready-made entry in the library's flash_devices.h.
+static const SPIFlash_Device_t FLASH_DEVICES[] = {P25Q16H};
+
+// Chip commands, issued directly, straight out of the flash datasheet.
+static const uint8_t FLASH_CMD_DEEP_POWER_DOWN    = 0xB9;
+static const uint8_t FLASH_CMD_RELEASE_POWER_DOWN = 0xAB;
+static const uint8_t FLASH_CMD_READ_JEDEC_ID      = 0x9F;
+
+// How long the chip needs after 0xAB before it answers again (tRES1 in the
+// datasheet, a few microseconds); 100 us is a generous margin.
+static const uint32_t FLASH_WAKE_US = 100;
+
+static bool     flash_ok   = false;  // was the chip found during setup()?
+static uint32_t flash_size = 0;      // bytes, as reported by the chip
 
 // The XIAO nRF52840's "LED_BUILTIN" is one of three separate LEDs (red, green,
 // blue) behind a single lens, so a color is just a mix of the three channels.
@@ -33,10 +66,68 @@ static void setLed(bool red, bool green, bool blue) {
     digitalWrite(LED_BLUE,  blue  ? LOW : HIGH);
 }
 
+// Put the flash chip to sleep, then switch off the QSPI peripheral that talks
+// to it. The order matters: 0xB9 has to reach the chip while the bus is still
+// alive. Ending the transport calls nrfx_qspi_uninit(), which deactivates and
+// disables QSPI — and that path also applies Nordic's workaround for nRF52840
+// anomaly 122, where an idle-but-enabled QSPI block keeps drawing current (see
+// nrf_qspi_disable() in the core's nordic/nrfx/hal/nrf_qspi.h:665).
+static void flashSleep() {
+    flashTransport.runCommand(FLASH_CMD_DEEP_POWER_DOWN);
+    flashTransport.end();
+}
+
+// Bring the QSPI peripheral back up and wake the chip. While in deep power-down
+// the chip ignores every command except 0xAB, so this has to happen before
+// anything else is asked of it. Calling this on an already-awake chip is
+// harmless: 0xAB then simply does nothing.
+static void flashWake() {
+    flashTransport.begin();
+    flashTransport.runCommand(FLASH_CMD_RELEASE_POWER_DOWN);
+    delayMicroseconds(FLASH_WAKE_US);
+}
+
+// Show that the chip really came back: ask for its JEDEC id, then read a few
+// bytes from a random address. The id is the actual proof of life — an unused
+// chip reads as 0xFF everywhere, so all-FF data is expected and fine; what the
+// read adds is that addressing and the data path work too.
+static void flashVerify(uint32_t cycle) {
+    uint8_t id[3] = {0, 0, 0};
+    flashTransport.readCommand(FLASH_CMD_READ_JEDEC_ID, id, sizeof(id));
+
+    // Check the id before reading anything. A chip that is missing, still
+    // asleep or otherwise not answering reads back as all 0xFF (or all 0x00),
+    // and readBuffer() would then spin forever in the library's "wait until
+    // ready" loop (Adafruit_SPIFlashBase.cpp:319) waiting for a status byte
+    // that never clears. Report and skip instead of hanging the firmware.
+    //
+    // The id is re-read and reported every cycle rather than trusted from
+    // setup(): it is the cheap way to see, from a serial monitor attached at
+    // any time, whether the chip really is coming back after each sleep.
+    if (!flash_ok || id[0] == 0x00 || id[0] == 0xFF) {
+        Serial.printf("cycle %lu: flash unusable (detected at boot: %s, JEDEC %02X%02X%02X)\n",
+                      (unsigned long)cycle, flash_ok ? "yes" : "no",
+                      id[0], id[1], id[2]);
+        return;
+    }
+
+    uint8_t buf[8];
+    const uint32_t addr = (uint32_t)random(0, (long)(flash_size - sizeof(buf)));
+    const uint32_t got  = flash.readBuffer(addr, buf, sizeof(buf));
+
+    Serial.printf("cycle %lu: flash awake, JEDEC %02X%02X%02X, read %lu B @ 0x%06lX:",
+                  (unsigned long)cycle, id[0], id[1], id[2],
+                  (unsigned long)got, (unsigned long)addr);
+    for (size_t i = 0; i < sizeof(buf); i++) {
+        Serial.printf(" %02X", buf[i]);
+    }
+    Serial.println();
+}
+
 void setup() {
     // The board's initVariant() already configures these three pins as outputs
-    // before setup() runs (variants/Seeed_XIAO_nRF52840/variant.cpp:57), but
-    // set them explicitly so the sketch does not depend on that.
+    // before setup() runs (variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:58),
+    // but set them explicitly so the sketch does not depend on that.
     pinMode(LED_RED,   OUTPUT);
     pinMode(LED_GREEN, OUTPUT);
     pinMode(LED_BLUE,  OUTPUT);
@@ -66,7 +157,38 @@ void setup() {
     Serial.printf("Sleep experiment: LED on %lu ms, then asleep %lu ms\n",
                   (unsigned long)AWAKE_MS, (unsigned long)SLEEP_MS);
 
+    // random() is a deterministic pseudo-random sequence: without a seed every
+    // reset would read the same addresses. A0 (= D0) is left unconnected, so
+    // its floating ADC reading is noisy enough to vary the sequence per boot.
+    randomSeed(analogRead(A0));
+
+    // Wake the chip before probing it. A reset — including the one at the end
+    // of every firmware upload — does not power-cycle the flash, so if the
+    // previous run left it in deep power-down it is still asleep right here. An
+    // asleep chip answers 0xFF to every status read, which would trap
+    // flash.begin() in its unbounded "write in progress" loop
+    // (Adafruit_SPIFlashBase.cpp:174) and hang the sketch before it prints
+    // anything. 0xAB first makes the probe below safe in either case.
+    flashWake();
+
+    // Identify the flash chip once. begin() reads its JEDEC id, resets it, and
+    // sets the chip's quad-enable bit if it is not set yet. That bit lives in a
+    // non-volatile status register, but the library checks it first and only
+    // writes when it is clear (Adafruit_SPIFlashBase.cpp:215), so it costs at
+    // most one register write in the chip's lifetime, not one per wake-up.
+    // (begin() starts the transport again itself; nrfx_qspi_init() returns
+    // straight away when the peripheral is already up, so that is a no-op.)
+    flash_ok = flash.begin(FLASH_DEVICES, sizeof(FLASH_DEVICES) / sizeof(FLASH_DEVICES[0]));
+    if (flash_ok) {
+        flash_size = flash.size();
+        Serial.printf("QSPI flash: JEDEC ID 0x%06lX, %lu bytes\n",
+                      (unsigned long)flash.getJEDECID(), (unsigned long)flash_size);
+    } else {
+        Serial.println("QSPI flash: not detected, flash steps will be skipped");
+    }
+
     setLed(false, false, false);  // boot done, LED off
+    flashSleep();                 // enter loop() in the same state a cycle ends in
 }
 
 void loop() {
@@ -76,10 +198,15 @@ void loop() {
     // Blue, so a cycle is easy to tell apart from the green boot indicator.
     setLed(false, false, true);
     Serial.printf("cycle %lu: awake, LED on\n", (unsigned long)cycle);
+
+    flashWake();
+    flashVerify(cycle);
+
     delay(AWAKE_MS);
 
     setLed(false, false, false);
-    Serial.printf("cycle %lu: LED off, sleeping %lu ms\n",
+    flashSleep();
+    Serial.printf("cycle %lu: LED off, flash in deep power-down, sleeping %lu ms\n",
                   (unsigned long)cycle, (unsigned long)SLEEP_MS);
     Serial.flush();  // push the line out over USB before the CPU stops
 
@@ -108,16 +235,21 @@ void loop() {
                   (unsigned long)cycle, (unsigned long)(millis() - sleep_start));
 }
 
+// Wear: this cycle is harmless to the flash. Wear-out in NOR flash comes from
+// erase/program cycles (roughly 100k per sector for this chip); reading does
+// not wear the array, and entering or leaving deep power-down is not a wear
+// mechanism at all and has no cycle limit. Only writes would need rationing.
+//
 // Measuring the saving: while the USB cable is plugged in you will NOT see
 // low-power numbers. The USB peripheral stays powered and the host sends a
 // start-of-frame packet every millisecond, each of which briefly wakes the CPU;
 // that alone costs a few mA and dwarfs everything else. Run the board from
-// battery to measure the sleep current, where this sketch should land in the
-// tens of uA. Two further steps, deliberately left out of this experiment,
-// close the gap to single-digit uA for the real transmitter firmware:
-//   - put the onboard 2 MB QSPI flash into deep power-down (command 0xB9); it
-//     is unused here but still sits in standby drawing ~15 uA;
-//   - enable the nRF52840's internal DC/DC regulator (NRF_POWER->DCDCEN = 1),
+// battery to measure the sleep current. Two further steps, deliberately left
+// out here, would shave off a bit more:
+//   - this being a Sense board, cutting power to the on-board IMU and
+//     microphone (PIN_LSM6DS3TR_C_POWER and PIN_PDM_PWR, driven LOW), neither
+//     of which this firmware uses;
+//   - enabling the nRF52840's internal DC/DC regulator (NRF_POWER->DCDCEN = 1),
 //     but only after confirming against the XIAO schematic that the required
 //     DCC/DEC4 inductors are populated — setting it without them makes the
-//     chip's supply unstable.
+//     supply unstable.

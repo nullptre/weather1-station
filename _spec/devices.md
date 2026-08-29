@@ -139,16 +139,17 @@ above).
 - **TPS63900 buck-boost converter, 3.3 V output** *(recommended —
   not yet purchased or validated)*
   - Input range: **1.8–5.5 V**
-  - Quiescent current: **75 nA typical**
+  - Efficiency at a 10 µA load: **≈ 92 %** — this, not quiescent
+    current, is what sets standby drain at our idle load. See
+    hardware-architecture.md §16.3.
   - Output current: up to 400 mA (peak system demand is ≈ 50 mA, so
     ample headroom)
   - TI explicitly lists **3S alkaline** as a target battery
     configuration, which is exactly this design
 
-### Why not the TLV62569 originally specified
+### Why not the TLV62569
 
-The TLV62569 was previously listed here. It is unsuitable on two
-independent grounds:
+The TLV62569 is unsuitable on two independent grounds:
 
 1. **Quiescent current 35 µA.** The whole rest of the sleeping receiver
    totals ≈ 10 µA. The regulator alone would have consumed more than
@@ -161,15 +162,18 @@ independent grounds:
    not.**
 
 The TPS63900 fixes both: it holds 3.3 V across the entire 4.5 V → 3.0 V
-discharge curve, and it removes ~35 µA from the standby budget.
+discharge curve, and it replaces the TLV62569's fixed 35 µA draw with
+roughly 8 % conversion loss on a ~10 µA load — on the order of 1 µA
+instead of 35 µA.
 
 > **Practical caveat.** The TPS63900 is a QFN/SOT-563-class part, not
 > commonly sold as a hobbyist breakout the way the TLV62569 is. Small
 > TPS63900 breakout boards do exist from independent sellers, but
 > availability should be confirmed before committing. If no suitable
 > module can be sourced, the fallback is the **TPS63802** (buck-boost,
-> 11 µA Iq) — worse than 75 nA but still ~3× better than the TLV62569
-> and, critically, it still solves the voltage-range problem.
+> 11 µA Iq) — worse on standby than the TPS63900, but still ~3× better
+> than the TLV62569 and, critically, it still solves the voltage-range
+> problem.
 
 ### Open item — power entry into the XIAO
 

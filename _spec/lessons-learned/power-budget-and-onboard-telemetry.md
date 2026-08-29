@@ -49,10 +49,11 @@ optimization in this document is worth single-digit microamps; this one
 part is worth 35.
 
 If ~10 µA system idle is a firm requirement, the regulator has to be a
-nanoamp-class part. The relevant spec to shop on is **operating quiescent
-current**, not efficiency — at these loads efficiency curves are
-irrelevant and Iq is everything. Parts in the right class, as starting
-points for evaluation rather than recommendations:
+nanoamp-class part. Iq is the right spec to **shortlist** on: a
+regulator whose quiescent current is already several times the sleeping
+load can never be efficient at that load, which is exactly the
+TLV62569's problem. Parts in the right class, as starting points for
+evaluation rather than recommendations:
 
 - Buck, ~60 nA Iq class (e.g. TPS62840) — keeps buck efficiency for the
   radio-TX current spikes.
@@ -62,7 +63,37 @@ points for evaluation rather than recommendations:
   usable battery capacity. Probably wrong for 3×AA, possibly right for
   3×NiMH where the headroom is small anyway.
 
-Final part choice is a hardware decision, not made here.
+Final part choice is a hardware decision, not made here — **since made:
+the TPS63900**, ≈ 92 % efficient at a 10 µA load, with the resulting
+budget in hardware-architecture.md §16.3.
+
+### Two traps in regulator power accounting
+
+Both were hit while building the §16.3 budget. Both are easy to repeat
+on the next one.
+
+**Iq stops being the number once a nanoamp part is fitted.** A low-Iq
+converter idles at nanoamps but burst-switches to service the load: it
+wakes, pulses the inductor, and sleeps again. The datasheet Iq is its
+*no-load, not-switching* current, so it describes a state the part is
+never in for long under real load — quoting it as the standby cost
+overstates the part by orders of magnitude. What the burst cycle
+actually costs is set by light-load **efficiency**. Shortlist on Iq;
+budget on efficiency.
+
+**Load current and battery current are different currents.** The load is
+drawn at the 3.3 V rail; the battery supplies it at pack voltage, 4.5 V
+falling to 3.0 V. They are related by power, not equality:
+
+``` text
+I_batt = (3.3 V x I_load) / (efficiency x V_pack)
+```
+
+So never add a rail-side load figure to a VIN-side quiescent figure —
+they sit on opposite sides of the converter and do not sum. The
+consequence is counter-intuitive and worth internalising: with fresh
+cells in buck mode the pack delivers **less** current than the load
+draws, and standby drain *rises* as the batteries flatten.
 
 ### NiMH interaction worth remembering
 

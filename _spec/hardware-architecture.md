@@ -10,16 +10,16 @@
 >
 > 1.  **Regulator choice (§16.2).** The TLV62569 was disqualified
 >     (35 µA Iq; cannot hold 3.3 V below ~3.4 V input). `devices.md` now
->     specifies the **TPS63900** buck-boost (75 nA Iq, 1.8–5.5 V in).
->     This is a datasheet-based recommendation — **availability and
->     real-world standby current are not yet verified.**
+>     specifies the **TPS63900** buck-boost (1.8–5.5 V in, ≈ 92 %
+>     efficient at a 10 µA load). This is a datasheet-based
+>     recommendation — **availability and real-world standby current are
+>     not yet verified.**
 > 2.  **Power entry into the XIAO (§16.1).** BAT pad vs 3V3 pin is
 >     undecided, and the BAT pad interacts with the on-board Li-ion
 >     charger when USB-C is connected — which this design does routinely.
 > 3.  ~~Receiver SHT45.~~ **Resolved.** The receiver has **no**
 >     temperature/humidity sensor and the transmitters have **no**
->     pressure sensor. This document previously said otherwise and has
->     been corrected throughout. May change later — see §8.
+>     pressure sensor. May change later — see §8.
 > 4.  **E-paper handling rules (§11).** Three manufacturer constraints
 >     were previously absent and two of them can permanently destroy the
 >     panel. Firmware must honour them.
@@ -652,11 +652,18 @@ The receiver is intended to operate from **3 × AA batteries**.
 The battery voltage must be converted to the 3.3 V rail required by the
 electronics.
 
-A low-quiescent-current regulator is important because the receiver
-spends most of its lifetime sleeping.
+Regulator losses matter more here than in a mains-powered design,
+because the receiver spends most of its lifetime sleeping and the
+regulator is in circuit the whole time.
 
-The regulator's own quiescent current therefore needs to be considered
-alongside MCU sleep current.
+Two distinct things need considering, and §16.3 keeps them apart: the
+regulator's own quiescent current, and its **conversion efficiency at
+the very light loads this system actually presents**. Quiescent current
+is a useful screening spec when shortlisting parts — a regulator whose
+Iq is already several times the sleeping load can never be efficient at
+that load. But once a nanoamp-class part is chosen, Iq drops out of the
+arithmetic entirely and efficiency at the real load is what determines
+battery life.
 
 The complete standby current includes:
 
@@ -696,11 +703,10 @@ assembly:
 Neither option is currently validated. This is an open hardware
 question, not a settled decision.
 
-### 16.2 Regulator Selection — Current Choice Is Inadequate
+### 16.2 Regulator Selection
 
-`devices.md` originally specified a **TLV62569** 3.3 V buck module for
-all three
-units. Two independent problems make it a poor fit for this design:
+The **TLV62569** 3.3 V buck module is not suitable for this design. Two
+independent problems rule it out:
 
 **Problem 1 — quiescent current dominates the entire power budget.**
 The TLV62569's quiescent current is **35 µA typical**. Against an MCU
@@ -738,20 +744,30 @@ both tolerate this. **The e-paper panel does not** — it wants 3.3 V, and
 is the first thing that will misbehave. The practical effect is that a
 large fraction of the alkaline capacity is unusable for display updates.
 
-**Resolution — TPS63900.** `devices.md` now specifies the **TPS63900**
-buck-boost converter in place of the TLV62569:
+**Resolution — TPS63900.** `devices.md` specifies the **TPS63900**
+buck-boost converter instead:
 
 ``` text
 Input range        1.8 - 5.5 V      covers 4.5 V fresh -> 3.0 V flat
-Quiescent current  75 nA typ        vs 35 µA  (~470x better)
+Efficiency         ~92% at 10 µA    the figure that governs standby
 Output current     up to 400 mA     vs ~50 mA peak demand
 ```
 
 TI explicitly lists **3S alkaline** among the target battery
 configurations for this part, which is exactly this design. It fixes
 both problems at once: it holds 3.3 V across the entire discharge curve,
-and it effectively removes the regulator from the standby budget
-(~10 µA total instead of ~45 µA).
+and at a 10 µA load it converts at ~92 % rather than burning a fixed
+35 µA regardless of what the load is doing.
+
+**Why efficiency and not quiescent current.** The TPS63900's datasheet
+Iq is nanoamp-class, but that figure does not describe this system: it
+is the converter's *no-load, not-switching* current. Under a real ~10 µA
+load the part runs in PFM — it idles at nanoamps while the output
+capacitor supplies the load, then fires a short burst of switching
+pulses to recharge it, then idles again. It is never in the no-load
+state for long, so what the burst cycle costs is set by light-load
+efficiency. Iq is worth checking when shortlisting parts, and worth
+nothing in the budget once a nanoamp-class part is fitted.
 
 Two caveats carried over from `devices.md`:
 
@@ -767,27 +783,61 @@ Two caveats carried over from `devices.md`:
 ### 16.3 Indicative Power Budget
 
 Rough averages for the receiver, to establish which optimisations
-actually matter:
+actually matter. These are **load-side** figures — current drawn from
+the 3.3 V rail, downstream of the regulator:
 
 ``` text
 CC1101 RX window   16 mA x 2 s per 300 s      ~107 µA   <-- largest
 E-paper refresh    8 mA x 3 s per 300 s        ~80 µA   <-- second
 Everything else asleep                         ~10 µA
-Regulator Iq (TPS63900, 75 nA)              negligible
                                               ---------
-                                               ~197 µA
+load on the 3.3 V rail                        ~197 µA
 ```
 
-For comparison, the same budget with the previously-specified TLV62569
-came to ~230 µA — the regulator swap is worth roughly 15% of total
-system consumption, for zero design complexity.
+**Converting to battery current.** The figure above is not what the
+cells see, and the difference is not a rounding error. Load current is
+drawn at 3.3 V; battery current is drawn at the pack voltage, which
+starts at 4.5 V and ends at 3.0 V. Power is what is conserved, so:
 
-Against ~2500 mAh of usable AA capacity, and before accounting for
-regulator conversion losses at these very light loads, this is on the
-order of **one year** of operation. The ordering confirms the principle
-stated in §18: shortening the RX window and suppressing unnecessary
-display refreshes are worth far more than the last few microamps of MCU
-sleep current.
+``` text
+I_batt = (3.3 V x I_load) / (efficiency x V_pack)
+```
+
+At ~197 µA of load (≈ 650 µW) and ~90 % blended efficiency:
+
+``` text
+fresh    V_pack 4.5 V    buck mode      ~160 µA from the cells
+mid      V_pack 3.6 V    near unity     ~200 µA
+flat     V_pack 3.0 V    boost mode     ~240 µA
+```
+
+Boost-mode efficiency is typically a few points below buck, so treat
+~250 µA as the realistic end-of-life figure rather than 240.
+
+Note the direction: with fresh cells the pack supplies **less** current
+than the load draws, because the converter trades voltage for current.
+Standby behaves the same way — the ~10 µA sleeping load costs about
+8 µA from the cells when fresh, rising to about 13 µA when flat.
+
+Both easy mistakes here — treating Iq as the standby cost, and summing
+rail-side load with VIN-side quiescent — are written up in
+`lessons-learned/power-budget-and-onboard-telemetry.md` §1.
+
+Averaged across the discharge curve the pack supplies roughly **200 µA**.
+Against ~2500 mAh of usable AA capacity that is about **12 500 hours, or
+~1.4 years** of operation.
+
+For comparison, the TLV62569 would have added its fixed 35 µA on top of
+the same conversion loss — roughly 235 µA at mid-discharge against
+200 µA. The swap is worth about 15 % of total system consumption for
+zero design complexity. (It would also have stopped regulating entirely
+below ~3.4 V, which remains the more serious of its two faults.)
+
+The ordering is the durable result and it does not change: the RX window
+and the display refresh together are ~95 % of the budget. This confirms
+the principle stated in §18 — shortening the RX window and suppressing
+unnecessary display refreshes are worth far more than the last few
+microamps of MCU sleep current, or any further regulator shopping.
 
 ## 17. Why nRF52840 Was Selected Instead of ESP32-S3
 
@@ -801,13 +851,10 @@ requires surface-mounting the board to a carrier PCB rather than using
 header pins, but it does **not** require a mating board-to-board
 connector.
 
-> Corrected: an earlier revision of this document stated that the Plus
-> exposed its extra GPIOs through a fine-pitch 30-pin board-to-board
-> connector requiring a matching carrier. That is inaccurate — it
-> conflated the Plus's castellated pads with the B2B expansion connector
-> found on the XIAO ESP32-S3 **Sense** (used for its camera module).
-> The GPIO-access objection to the Plus is therefore weaker than
-> originally argued; the decision rests on standby current alone.
+(The fine-pitch B2B expansion connector belongs to the XIAO ESP32-S3
+**Sense**, where it carries the camera module — not to the Plus.)
+The GPIO-access objection to the Plus is therefore weak, and the
+decision against the ESP32-S3 rests on standby current alone.
 
 The same castellated-pad arrangement exists on the **XIAO nRF52840
 Plus / Sense Plus**, which is the more relevant option here (see §12).
@@ -1158,9 +1205,9 @@ The current receiver architecture is:
     SHT45 later at no GPIO cost (§8).
 -   **User interface:** No physical buttons.
 -   **Configuration/calibration:** USB-C.
--   **Power:** 3 × AA batteries through a **TPS63900** low-Iq buck-boost
-    regulator (§16.2). Availability is unconfirmed and the power-entry
-    pin on the XIAO is still undecided (§16.1).
+-   **Power:** 3 × AA batteries through a **TPS63900** wide-input
+    buck-boost regulator (§16.2). Availability is unconfirmed and the
+    power-entry pin on the XIAO is still undecided (§16.1).
 -   **Operating strategy:** Deep sleep for the majority of the time,
     with scheduled wakeup around synchronized transmitter slots.
 

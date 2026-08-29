@@ -4,6 +4,13 @@
 void setup() {
     Serial.begin(115200);
 
+    // USB CDC: wait (briefly) for the host to open the port, otherwise the
+    // first messages are printed before the monitor attaches and are lost.
+    // Bounded so the board still runs standalone on battery.
+    while (!Serial && millis() < 5000) {
+        delay(10);
+    }
+
     pinMode(LED_BUILTIN, OUTPUT);
 
     Serial.println("Weather station starting");

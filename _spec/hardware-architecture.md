@@ -162,6 +162,8 @@ quoted above, on either variant:
 
 -   Put the on-board 2 MB QSPI flash (P25Q16H) into deep power-down
     (command `0xB9`). This is the single largest contributor if omitted.
+    Waking it again cannot go through the QSPI peripheral — see
+    lessons-learned/power-budget-and-onboard-telemetry.md §3c.
 -   Enable the internal DC-DC regulator (`NRF_POWER->DCDCEN = 1`).
 -   Power the board through the **BAT** pad, not the 3V3 pin
     (see §16.1).

@@ -22,6 +22,8 @@ Every number below is tagged, because they are not equally trustworthy:
 - **[SRC]** — read out of the installed framework source on this machine,
   with file and line. Exact and verifiable.
 - **[COM]** — community-measured figure. Indicative only.
+- **[MSR]** — **measured on our own board**, with the date. Exact for this
+  hardware and this framework version.
 - **[TBM]** — **to be measured.** Not yet verified on our hardware.
 
 ---
@@ -201,6 +203,73 @@ upgrade. It is reached via `flashTransport.end()` → `nrfx_qspi_uninit()`.
 | MCU (3.16) + flash in DPD (1.0) | **~4.2 µA** ✓ |
 | …flash left in standby instead | ~21 µA — 2× over |
 | …QSPI left enabled instead | ~630 µA — 60× over |
+
+### 3c. Entering deep power-down is easy; leaving it deadlocks the QSPI
+
+**The QSPI peripheral cannot be activated while the flash is in deep
+power-down — and `0xB9` above is what puts it there.** So the obvious
+wake-up, sending `0xAB` through `flashTransport`, can never work: the
+firmware locks itself out of the flash on its very first sleep.
+
+`nrfx_qspi_init()` finishes by triggering `TASKS_ACTIVATE` and waiting for
+`EVENTS_READY` [SRC: `nrfx/drivers/src/nrfx_qspi.c:156,160`]. Activating
+makes the peripheral read the flash's status register. A sleeping chip
+answers nothing, so `STATUS.SREG` reads `0xFF`, its write-in-progress bit
+looks permanently set, `EVENTS_READY` never fires, and init returns
+`NRFX_ERROR_TIMEOUT`. Every command issued afterwards times out too.
+
+The trap is self-locking. A reset does not power-cycle the flash, so the
+chip is still asleep at the next boot and the boot-time probe cannot reach
+it either. **Only losing power clears it** — which makes a perfectly
+healthy chip look dead or unpopulated across every reset and reflash.
+
+Measured 2026-08-29, framework `1.10101.0`: [MSR]
+
+| At `nrfx_qspi_init()` | Result | `NRF_QSPI->STATUS` |
+|---|---|---|
+| chip awake | `SUCCESS`, JEDEC `85 60 15` | `0x0000000A` — READY set, SREG `00` |
+| chip in deep power-down | `TIMEOUT`, no transfer | `0xFF000002` — READY clear, SREG `FF` |
+
+#### Which wake-up routes work
+
+| Route | Result | [MSR] |
+|---|---|:-:|
+| `0xAB` via `flashTransport.runCommand()` | the transport cannot start | ✗ |
+| Peripheral DPM: `IFCONFIG0.DPMENABLE` + `IFCONFIG1.DPMEN` + `DPMDUR` | activation still times out, `STATUS.DPM` reads 0 | ✗ |
+| `0xAB` as a custom instruction with QSPI only `ENABLE`d, before `TASKS_ACTIVATE` | sometimes transfers, sometimes not | ✗ |
+| **`0xAB` bit-banged over GPIO, then `flashTransport.begin()`** | **works, every time** | ✓ |
+
+The peripheral's own DPM feature looks like the designed answer and is
+not: its state machine only tracks DPM transitions it performed itself, so
+it does not know that a chip slept any other way is asleep, and a reset
+desynchronises it from the chip permanently. The half-initialised custom
+instruction is worse than a clean failure — it is nondeterministic.
+
+**The fix is `flashReleaseDeepPowerDown()` in `firmware/rx/src/main.cpp`**:
+drive the QSPI pins as GPIO, clock `0xAB` out MSB-first in SPI mode 0,
+wait `FLASH_WAKE_US`, then start the transport. NOR flash has no minimum
+clock frequency, so software SPI is legitimate here rather than a hack;
+the byte costs ~16 µs, once per wake-up. Only `SCK`, `CS` and `IO0` carry
+the command, with `WP#`/`HOLD#` driven high so the chip is neither
+write-protected nor paused. Small bonus for the budget: those pins are
+then left driven rather than floating when the transport is torn down.
+
+#### The failure hides itself, which is why it cost a day
+
+`Adafruit_FlashTransport_QSPI::readCommand()` returns `false` and **leaves
+the caller's buffer untouched** when the transfer fails [SRC:
+`qspi/Adafruit_FlashTransport_QSPI_NRF.cpp:141`]. Code that ignores the
+return value reports whatever the buffer already held — and a buffer
+zeroed at declaration prints a convincing `JEDEC 000000`, which reads as
+"the chip is dead" instead of "the transport never started". Check the
+return value, and print `NRF_QSPI->STATUS` next to it: `SREG 0xFF` with
+`READY` clear names the cause outright.
+
+Bit-banging the same pins is also the way to *prove* the chip is alive
+independently of the peripheral. Reading the JEDEC id with the data line
+pulled up and then pulled down, and getting `85 60 15` both times, shows
+the chip is really driving the bus rather than the answer following the
+pull.
 
 ---
 
@@ -517,6 +586,8 @@ any framework upgrade.
 | `readCPUTemperature()` — handles SoftDevice, stops TEMP | `cores/nRF5/wiring.c:159` |
 | `readResetReason()` — latched RESETREAS accessor | `cores/nRF5/wiring.c:37,72` |
 | Anomaly 122 workaround | `nordic/nrfx/hal/nrf_qspi.h:669` |
+| `nrfx_qspi_init()` — activates, then waits for READY (§3c) | `nordic/nrfx/drivers/src/nrfx_qspi.c:156,160` |
+| `readCommand()` — leaves the buffer untouched on failure (§3c) | `Adafruit SPIFlash: qspi/Adafruit_FlashTransport_QSPI_NRF.cpp:141` |
 | `USE_LFXO` for this board | `variants/Seeed_XIAO_nRF52840_Sense/variant.h:9` |
 | VBAT divider left disabled at boot | `variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:60` |
 | `initVariant()` — never touches the IMU/mic power pins | `variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:58` |

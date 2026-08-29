@@ -8,15 +8,18 @@
 >
 > **Unresolved items — do not treat these as decided:**
 >
-> 1.  **Regulator choice (§16.2).** The TLV62569 in `devices.md` has
->     35 µA quiescent current and cannot hold 3.3 V below ~3.4 V input.
->     Both are disqualifying for 3 × AA. Needs a low-Iq buck-boost.
+> 1.  **Regulator choice (§16.2).** The TLV62569 was disqualified
+>     (35 µA Iq; cannot hold 3.3 V below ~3.4 V input). `devices.md` now
+>     specifies the **TPS63900** buck-boost (75 nA Iq, 1.8–5.5 V in).
+>     This is a datasheet-based recommendation — **availability and
+>     real-world standby current are not yet verified.**
 > 2.  **Power entry into the XIAO (§16.1).** BAT pad vs 3V3 pin is
 >     undecided, and the BAT pad interacts with the on-board Li-ion
 >     charger when USB-C is connected — which this design does routinely.
-> 3.  **Receiver SHT45 (§4).** This document says the receiver has one;
->     `devices.md` does not list one for the receiver. The two documents
->     disagree.
+> 3.  ~~Receiver SHT45.~~ **Resolved.** The receiver has **no**
+>     temperature/humidity sensor and the transmitters have **no**
+>     pressure sensor. This document previously said otherwise and has
+>     been corrected throughout. May change later — see §8.
 > 4.  **E-paper handling rules (§11).** Three manufacturer constraints
 >     were previously absent and two of them can permanently destroy the
 >     panel. Firmware must honour them.
@@ -61,8 +64,7 @@ Outdoor Transmitter 1 ---- CC1101 ----+
                                       +---- Indoor Receiver
                                       |       - XIAO nRF52840 Sense
                                       |       - CC1101
-                                      |       - SHT45
-                                      |       - BMP390
+                                      |       - BMP390 (pressure only)
                                       |       - Waveshare 4.2" e-paper
                                       |       - USB-C
                                       |
@@ -138,10 +140,22 @@ differences that matter here are:
 
     With these driven low, the Sense reaches the same standby current as
     the non-Sense board. If they are left floating or high, standby
-    current will be significantly higher.
+    current will be significantly higher — and **floating is the state
+    the board boots into**, because `initVariant()` never touches either
+    pin.
+
+    There is no load switch: each GPIO *is* the chip's supply rail, so
+    driving it low grounds the rail and the chip draws nothing. See
+    `lessons-learned/power-budget-and-onboard-telemetry.md` §4 for the
+    evidence and the one unconfirmed detail (`Wire1` pull-up placement).
 
 **Conclusion: using the Sense is not a critical difference.** It costs
-two extra lines of firmware in the sleep path and nothing else.
+two extra lines of firmware and nothing else.
+
+**Status: implemented** in the receiver firmware — `senseChipsPowerOff()`
+in `firmware/rx/src/main.cpp`, called once at the top of `setup()`. Not
+the sleep path: nothing turns these chips back on, so once per boot is
+enough. The transmitter firmware will need the same two lines.
 
 The following conditions are required to reach the few-microamp figures
 quoted above, on either variant:
@@ -164,7 +178,6 @@ The receiver consists of:
 -   Seeed Studio XIAO nRF52840 Sense.
 -   CC1101 radio module (433 MHz).
 -   Waveshare 4.2-inch e-paper display.
--   SHT45 temperature and humidity sensor module.
 -   Waveshare BMP390 pressure sensor module.
 -   3 × AA battery supply.
 -   Appropriate 3.3 V power regulation (see §16 — this is currently an
@@ -174,11 +187,10 @@ The receiver consists of:
 
 There are **no dedicated user-interface buttons** in the current design.
 
-> **Open item:** `devices.md` lists the SHT45 only against the two
-> transmitters (quantity 2) and does not list one for the receiver. This
-> document assumes the receiver *does* have a local SHT45. The bill of
-> materials needs a third SHT45 if that assumption is correct, otherwise
-> §9 and the I²C bus in §8 should be removed from the receiver design.
+The receiver has **no local temperature or humidity sensor** in the
+current design. Pressure is measured at the receiver because it is a
+whole-locality quantity; temperature and humidity are measured at the
+two outdoor sites, where they actually differ.
 
 ## 5. SPI Bus
 
@@ -311,46 +323,49 @@ consumption.
 
 ## 8. I²C Environmental Sensors
 
-The receiver has two local environmental sensors:
-
--   SHT45.
--   Waveshare BMP390.
-
-Both communicate over I²C and therefore share the same two GPIOs:
+The receiver has **one** local environmental sensor: the Waveshare
+BMP390 (atmospheric pressure). It communicates over I²C:
 
 ``` text
-nRF52840 SDA ----+---- SHT45
-                 +---- BMP390
-
-nRF52840 SCL ----+---- SHT45
-                 +---- BMP390
+nRF52840 SDA ---- BMP390
+nRF52840 SCL ---- BMP390
 ```
 
-The devices use different I²C addresses, so no separate bus is required:
+The receiver has **no local temperature or humidity sensor** in the
+current design — temperature and humidity come from the two outdoor
+transmitters over the radio link.
 
--   **SHT45: 0x44** — fixed, cannot be changed.
+I²C addresses in the system:
+
 -   **Waveshare BMP390: 0x77** by default (changeable via a solder pad
-    to 0x76).
+    to 0x76) — receiver.
+-   **SHT45: 0x44** — fixed, cannot be changed — transmitters only.
 
-These do not collide. Note that the SHT45's address being unchangeable
-means two SHT45s can never share one bus — not a problem in this design,
-since each unit has at most one.
+The Sense variant's on-board IMU sits on a separate internal I²C bus
+(`Wire1`, pins P0.07/P0.27) and cannot conflict with anything on the
+external bus (see §3.1).
 
-The Sense variant's on-board IMU is on a separate internal I²C bus
-(`Wire1`) and cannot conflict with either device (see §3.1).
+The module should be operated at **3.3 V** so that the I²C bus remains
+compatible with the nRF52840.
 
-The modules should be operated at **3.3 V** so that the I²C bus remains
-compatible with the nRF52840. Both Waveshare and Adafruit breakout
-modules carry their own bus pull-up resistors; with two modules on one
-bus the pull-ups sit in parallel, which is normally fine but is worth
-checking if bus errors appear.
+### Headroom for a Future Receiver-Side SHT45
 
-## 9. SHT45
+The I²C bus still costs two GPIOs even with a single device on it, so
+adding a receiver-side SHT45 later would consume **no additional GPIO**
+and cause no address collision (0x44 vs 0x77). This is the cheapest
+possible expansion path and is the reason the I²C bus is retained rather
+than moving the BMP390 to SPI.
 
-The SHT45 provides local receiver-side:
+> Note: if GPIO pressure ever becomes acute, the BMP390 also supports
+> SPI. Moving it to the existing SPI bus would need one CS pin while
+> freeing SDA and SCL — a **net gain of one GPIO**. Doing so would
+> forfeit the expansion path described above.
 
--   Temperature.
--   Relative humidity.
+## 9. SHT45 (Transmitters)
+
+The SHT45 provides temperature and relative humidity at each of the two
+outdoor transmitter sites. It is **not** fitted in the receiver in the
+current design.
 
 It communicates over I²C and requires:
 
@@ -359,7 +374,10 @@ It communicates over I²C and requires:
 -   SDA.
 -   SCL.
 
-No dedicated GPIO is required beyond the shared I²C bus.
+Key figures: address **0x44** (fixed), supply 1.08–3.6 V, idle
+consumption ≈ 0.4 µW.
+
+No dedicated GPIO is required beyond the I²C bus.
 
 ## 10. Waveshare BMP390
 
@@ -369,9 +387,13 @@ measurement.
 It is connected to the receiver device rather than the outdoor
 transmitters.
 
-For this project it should be operated in I²C mode. It therefore shares
-SDA and SCL with the SHT45 and consumes no additional communication
-GPIOs.
+For this project it should be operated in I²C mode (the module's
+default), at address 0x77. It is currently the only device on the
+receiver's I²C bus.
+
+The module carries an onboard level translator and is 3.3 V / 5 V
+compatible; operate it at 3.3 V. It provides its own bus pull-up
+resistors, so no external pull-ups are needed.
 
 ## 11. Waveshare 4.2-inch E-Paper Display
 
@@ -480,8 +502,8 @@ D0    P0.02      GPIO/analog         (free choice)
 D1    P0.03      GPIO/analog         (free choice)
 D2    P0.28      GPIO/analog         (free choice)
 D3    P0.29      GPIO/analog         (free choice)
-D4    P0.04      I2C SDA             SHT45 + BMP390
-D5    P0.05      I2C SCL             SHT45 + BMP390
+D4    P0.04      I2C SDA             BMP390
+D5    P0.05      I2C SCL             BMP390
 D6    P1.11      UART TX             (free choice)
 D7    P1.12      UART RX             (free choice)
 D8    P1.13      SPI SCK             CC1101 + e-paper
@@ -519,10 +541,14 @@ That is acceptable because physical buttons have been removed.
 
 The important optimization is bus sharing:
 
--   **SPI:** CC1101 + e-paper.
--   **I²C:** SHT45 + BMP390.
+-   **SPI:** CC1101 + e-paper. **This is what makes the design fit.**
+    Giving each device its own SCK and MOSI would require 13 pins
+    against 11 available.
+-   **I²C:** BMP390 only, at present. With a single device there is no
+    sharing benefit today — the two pins buy a spare seat for a future
+    receiver-side SHT45 at zero additional GPIO cost (see §8).
 
-Without shared buses, the XIAO would not have enough pins.
+Without the shared SPI bus, the XIAO would not have enough pins.
 
 ## 13. Physical Buttons --- Removed
 
@@ -672,7 +698,8 @@ question, not a settled decision.
 
 ### 16.2 Regulator Selection — Current Choice Is Inadequate
 
-`devices.md` specifies a **TLV62569** 3.3 V buck module for all three
+`devices.md` originally specified a **TLV62569** 3.3 V buck module for
+all three
 units. Two independent problems make it a poor fit for this design:
 
 **Problem 1 — quiescent current dominates the entire power budget.**
@@ -683,7 +710,6 @@ times the rest of the sleeping system combined:
 ``` text
 nRF52840 Sense, System OFF, flash powered down    ~2.4 µA
 CC1101 SLEEP state                                 ~0.2 µA
-SHT45 idle (0.4 µW)                                ~0.1 µA
 BMP390 sleep                                       ~2 µA
 E-paper module standby (<0.017 mW)                 ~5 µA
                                                   --------
@@ -707,19 +733,36 @@ about 3.4--5.5 V for a 3.3 V output. Three alkaline AA cells run:
 ```
 
 Below ~3.4 V the part enters 100% duty cycle and the output simply
-follows the input downward. The MCU (min 1.7 V), CC1101 (min 1.8 V) and
-SHT45 (min 1.08 V) all tolerate this. **The e-paper panel does not** —
-it wants 3.3 V, and is the first thing that will misbehave. The
-practical effect is that a large fraction of the alkaline capacity is
-unusable for display updates.
+follows the input downward. The MCU (min 1.7 V) and CC1101 (min 1.8 V)
+both tolerate this. **The e-paper panel does not** — it wants 3.3 V, and
+is the first thing that will misbehave. The practical effect is that a
+large fraction of the alkaline capacity is unusable for display updates.
 
-**Recommendation:** use a low-Iq **buck-boost** regulator instead
-(for example the TPS63900 or TPS63802 class, single-digit µA quiescent).
-This fixes both problems at once: it holds 3.3 V across the full
-4.5 V → 3.0 V discharge curve, and it cuts standby current by roughly
-30 µA. Alternatively, 3 × AAA/AA **lithium primary** cells hold a
-flatter, higher voltage and partially mitigate Problem 2 — but they do
-nothing about the 35 µA.
+**Resolution — TPS63900.** `devices.md` now specifies the **TPS63900**
+buck-boost converter in place of the TLV62569:
+
+``` text
+Input range        1.8 - 5.5 V      covers 4.5 V fresh -> 3.0 V flat
+Quiescent current  75 nA typ        vs 35 µA  (~470x better)
+Output current     up to 400 mA     vs ~50 mA peak demand
+```
+
+TI explicitly lists **3S alkaline** among the target battery
+configurations for this part, which is exactly this design. It fixes
+both problems at once: it holds 3.3 V across the entire discharge curve,
+and it effectively removes the regulator from the standby budget
+(~10 µA total instead of ~45 µA).
+
+Two caveats carried over from `devices.md`:
+
+-   The TPS63900 is not commonly sold as a hobbyist breakout the way the
+    TLV62569 is. Availability should be confirmed before committing. The
+    fallback is the **TPS63802** (11 µA Iq) — worse on standby, but it
+    still solves the voltage-range problem, which is the more serious of
+    the two faults.
+-   Fresh lithium primary cells sit near 1.8 V open-circuit, so a fresh
+    3-cell transmitter pack can reach ≈ 5.4 V — inside the TPS63900's
+    5.5 V maximum, but with little margin. Verify before first power-up.
 
 ### 16.3 Indicative Power Budget
 
@@ -729,11 +772,15 @@ actually matter:
 ``` text
 CC1101 RX window   16 mA x 2 s per 300 s      ~107 µA   <-- largest
 E-paper refresh    8 mA x 3 s per 300 s        ~80 µA   <-- second
-Regulator Iq (TLV62569)                        ~35 µA
 Everything else asleep                         ~10 µA
+Regulator Iq (TPS63900, 75 nA)              negligible
                                               ---------
-                                               ~230 µA
+                                               ~197 µA
 ```
+
+For comparison, the same budget with the previously-specified TLV62569
+came to ~230 µA — the regulator swap is worth roughly 15% of total
+system consumption, for zero design complexity.
 
 Against ~2500 mAh of usable AA capacity, and before accounting for
 regulator conversion losses at these very light loads, this is on the
@@ -793,8 +840,8 @@ Therefore, **Seeed Studio XIAO nRF52840 Sense is the selected receiver
 controller**.
 
 > **Caveat on this reasoning.** The ~12 µA advantage being optimised for
-> here is smaller than the ~35 µA the currently-specified regulator
-> wastes (§16.2), and far smaller than the ~107 µA spent in the RX
+> here was smaller than the ~35 µA the originally-specified regulator
+> wasted (§16.2), and is far smaller than the ~107 µA spent in the RX
 > window (§16.3). The nRF52840 is still the right choice — it is
 > cheaper, simpler, and has no downside for this application given that
 > Wi-Fi is unnecessary — but standby current alone is a thinner
@@ -954,6 +1001,15 @@ because the receiver can detect:
 Battery voltage/status should also be transmitted so the receiver can
 display or log remote battery condition.
 
+### Regulatory — Not Yet Checked
+
+The system operates at **433 MHz**. Depending on region, the 433 MHz ISM
+band carries **duty-cycle restrictions** on transmit time. A five-minute
+reporting interval with short packets is almost certainly compliant, but
+**this has not been verified against local regulations** and should be
+before the design is finalised. It also argues against any future
+"transmit more often" change being made casually.
+
 ## 21. Development Environment
 
 Development is performed on macOS using VS Code and PlatformIO.
@@ -1079,11 +1135,9 @@ normal operation.
           +---- GPIO ------------ e-paper RST
           +---- GPIO <----------- e-paper BUSY
           |
-          +---- I²C SDA ----------+-- SHT45
-          |                       \-- BMP390
-          |
-          +---- I²C SCL ----------+-- SHT45
-          |                       \-- BMP390
+          +---- I²C SDA ---------- BMP390
+          |                        (spare seat for a future SHT45)
+          +---- I²C SCL ---------- BMP390
           |
           +---- USB-C ------------ development
                                    calibration
@@ -1096,16 +1150,17 @@ The current receiver architecture is:
 
 -   **Controller:** Seeed Studio XIAO nRF52840 Sense.
 -   **Radio:** CC1101 over shared SPI, including GDO0 interrupt.
--   **Display:** Waveshare 4.2-inch e-paper over shared SPI.
--   **Temperature/humidity:** SHT45 over I²C.
--   **Pressure:** Waveshare BMP390 module over the same I²C bus.
+-   **Display:** Waveshare 4.2-inch e-paper over shared SPI, with the
+    mandatory sleep/180 s/24 h handling rules of §11.
+-   **Pressure:** Waveshare BMP390 module over I²C (0x77).
+-   **Temperature/humidity:** none at the receiver — supplied by the two
+    transmitters over the radio link. The I²C bus can accept a local
+    SHT45 later at no GPIO cost (§8).
 -   **User interface:** No physical buttons.
 -   **Configuration/calibration:** USB-C.
--   **Power:** 3 × AA batteries through a low-quiescent-current 3.3 V
-    regulator. **The specific regulator is not yet settled** — the
-    TLV62569 named in `devices.md` is unsuitable on both quiescent
-    current and input range grounds (§16.2), and the power-entry pin on
-    the XIAO is also undecided (§16.1).
+-   **Power:** 3 × AA batteries through a **TPS63900** low-Iq buck-boost
+    regulator (§16.2). Availability is unconfirmed and the power-entry
+    pin on the XIAO is still undecided (§16.1).
 -   **Operating strategy:** Deep sleep for the majority of the time,
     with scheduled wakeup around synchronized transmitter slots.
 

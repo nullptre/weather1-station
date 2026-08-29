@@ -7,6 +7,24 @@ The weather station consists of:
 - 2 × outdoor transmitter units
 - 1 × indoor receiver/display unit
 
+### Sensor Placement — Current Design
+
+This is a deliberate decision, not an oversight:
+
+| Measurement | Transmitters | Receiver |
+|---|:---:|:---:|
+| Temperature / humidity (SHT45) | ✅ yes | ❌ **no** |
+| Atmospheric pressure (BMP390) | ❌ **no** | ✅ yes |
+
+Rationale: pressure is a whole-locality quantity, so one indoor sensor
+is sufficient; temperature and humidity are what actually differ
+between the two outdoor sites.
+
+> **This may change later.** If a local indoor temperature/humidity
+> reading is added, the receiver gains a third SHT45 on its existing
+> I²C bus (address 0x44, no conflict with the BMP390 at 0x77) and
+> consumes **no additional GPIO**. The change is cheap by design.
+
 ---
 
 ## 1. Outdoor Transmitter Unit
@@ -15,42 +33,50 @@ Two identical transmitter units are used.
 
 ### Microcontroller
 
-- **Seeed Studio XIAO nRF52840**
-  - MCU: Nordic nRF52840
+- **Seeed Studio XIAO nRF52840 Sense**
+  - MCU: Nordic nRF52840 (Cortex-M4F, 64 MHz, 1 MB flash, 256 KB RAM)
   - Logic voltage: 3.3 V
   - USB-C interface
-  - Used as the main controller
-  - Selected for low-power operation
+  - PlatformIO board: `seeed-xiao-afruitnrf52-nrf52840-sense`
+  - Selected for low-power operation (~2.4 µA System OFF, achievable
+    only with the QSPI flash powered down — see hardware-architecture.md §3.1)
+  - Has a 32.768 kHz crystal (`USE_LFXO`), which the transmission
+    scheduling depends on
 
 ### Radio Module
 
 - **CC1101 433 MHz RF transceiver module**
   - SPI interface
+  - Supply/logic: 3.3 V only (1.8–3.6 V, **not 5 V tolerant**)
+  - RX ≈ 15–17 mA, TX ≈ 34 mA at max power, SLEEP ≈ 200 nA
   - Used to transmit measurements to the indoor receiver
   - External 433 MHz antenna
+  - GDO0 wired to a GPIO for interrupt-driven operation
 
 ### Temperature and Humidity Sensor
 
 - **Adafruit STEMMA QT SHT45**
   - Sensor: Sensirion SHT45
-  - Interface: I²C
-  - Measures:
-    - Temperature
-    - Relative humidity
+  - Interface: I²C, address **0x44 (fixed, cannot be changed)**
+  - Supply: 1.08–3.6 V, idle ≈ 0.4 µW
+  - Measures temperature and relative humidity
   - STEMMA QT / Qwiic connector
+
+**No pressure sensor in the transmitters** (see Sensor Placement above).
 
 ### Power Supply
 
-- **3 × AAA primary lithium batteries (or NiMH rechargeable batteries)**
-  - Nominal pack voltage: 4.5 V (or 3.6V)
-  - Intended for outdoor operation
+- **3 × AAA primary lithium batteries (or NiMH rechargeable)**
+  - Nominal pack voltage: 4.5 V lithium / 3.6 V NiMH
+  - Lithium primary cells sit near 1.8 V open-circuit when fresh, so a
+    fresh pack can reach ≈ 5.4 V. Confirm the regulator's absolute
+    maximum input before first power-up.
+  - Intended for outdoor operation; lithium primaries are strongly
+    preferred over alkaline for sub-zero temperatures
 
 ### Voltage Regulator
 
-- **TLV62569 3.3 V buck converter module**
-  - Output: 3.3 V
-  - Supplies regulated power from the battery pack
-  - Used for low-power battery operation
+See the shared **Voltage Regulator** section below.
 
 ---
 
@@ -60,53 +86,122 @@ One receiver unit is used.
 
 ### Microcontroller
 
-- **Seeed Studio XIAO nRF52840**
-  - MCU: Nordic nRF52840
-  - Logic voltage: 3.3 V
-  - USB-C interface
+- **Seeed Studio XIAO nRF52840 Sense**
+  - Same part as the transmitters (see above)
   - Receives and processes measurements
   - Stores calibration/configuration data
+  - GPIO budget is **exactly full**: 11 signals into 11 pads, zero spare
+    (see hardware-architecture.md §12)
 
 ### Radio Module
 
 - **CC1101 433 MHz RF transceiver module**
-  - SPI interface
+  - Same part as the transmitters
   - Receives data from both outdoor transmitters
   - External 433 MHz antenna
 
 ### Pressure Sensor
 
-- **WaveShare BMP390 Module**
-  - Interface: I²C
+- **Waveshare BMP390 Module**
+  - Interface: I²C, address **0x77** by default (0x76 selectable via a
+    solder pad)
+  - Onboard level translator, 3.3 V / 5 V compatible — operate at 3.3 V
+  - Currently the **only** device on the receiver's I²C bus
+
+**No temperature/humidity sensor in the receiver** (see Sensor Placement
+above).
 
 ### Display
 
 - **Waveshare 4.2-inch e-Paper display**
-  - Board revision: Rev 2.2
-  - Used as the primary weather-station display
-  - Low static power consumption
+  - Board revision: Rev 2.2 (V2.1+ includes the level-shifting circuit)
+  - Interface: SPI, shares SCK/MOSI with the CC1101
+  - Requires 4 dedicated GPIOs: CS, DC, RST, BUSY
+  - Panel working voltage **3.3 V** — this is the component least
+    tolerant of a sagging supply rail, and drives the regulator choice
+  - Standby < 0.017 mW (≈ 5 µA); refresh 26.4 mW (≈ 8 mA) for ≈ 3 s
+
+  ⚠️ **Handling rules — violating these permanently destroys the panel.**
+  The firmware must send the sleep command after *every* refresh, keep
+  refreshes **at least 180 s apart**, and refresh **at least once every
+  24 hours**. Full details in hardware-architecture.md §11.
 
 ### Power Supply
 
 - **3 × AA batteries**
   - Used as the receiver's primary power source
+  - Alkaline discharge curve: 4.5 V fresh → ~3.0 V exhausted
 
-### Voltage Regulator
+---
 
-- **TLV62569 3.3 V buck converter module**
-  - Output: 3.3 V
-  - Supplies the receiver electronics
+## 3. Voltage Regulator — All Three Units
+
+- **TPS63900 buck-boost converter, 3.3 V output** *(recommended —
+  not yet purchased or validated)*
+  - Input range: **1.8–5.5 V**
+  - Quiescent current: **75 nA typical**
+  - Output current: up to 400 mA (peak system demand is ≈ 50 mA, so
+    ample headroom)
+  - TI explicitly lists **3S alkaline** as a target battery
+    configuration, which is exactly this design
+
+### Why not the TLV62569 originally specified
+
+The TLV62569 was previously listed here. It is unsuitable on two
+independent grounds:
+
+1. **Quiescent current 35 µA.** The whole rest of the sleeping receiver
+   totals ≈ 10 µA. The regulator alone would have consumed more than
+   three times everything else combined, discarding most of the benefit
+   of choosing the nRF52840 for its 2.4 µA sleep current.
+2. **Buck-only, ~3.4 V minimum input for a 3.3 V output.** Three
+   alkaline AA cells fall below 3.4 V at roughly 60–70 % of capacity
+   used. Below that the output simply follows the battery downward. The
+   MCU, CC1101 and SHT45 all tolerate the sag; **the e-paper panel does
+   not.**
+
+The TPS63900 fixes both: it holds 3.3 V across the entire 4.5 V → 3.0 V
+discharge curve, and it removes ~35 µA from the standby budget.
+
+> **Practical caveat.** The TPS63900 is a QFN/SOT-563-class part, not
+> commonly sold as a hobbyist breakout the way the TLV62569 is. Small
+> TPS63900 breakout boards do exist from independent sellers, but
+> availability should be confirmed before committing. If no suitable
+> module can be sourced, the fallback is the **TPS63802** (buck-boost,
+> 11 µA Iq) — worse than 75 nA but still ~3× better than the TLV62569
+> and, critically, it still solves the voltage-range problem.
+
+### Open item — power entry into the XIAO
+
+How the regulated 3.3 V reaches the XIAO is **not yet decided**, and the
+choice interacts with the USB-C workflow. See hardware-architecture.md
+§16.1 before wiring anything.
+
+---
 
 ## 4. Device Quantities
 
 | Device | Quantity | Used In |
 |---|---:|---|
-| Seeed Studio XIAO nRF52840 | 3 | 2 transmitters + receiver |
+| Seeed Studio XIAO nRF52840 Sense | 3 | 2 transmitters + receiver |
 | CC1101 433 MHz module | 3 | 2 transmitters + receiver |
-| SHT45 temperature/humidity sensor | 2 | Transmitters |
-| Pressure sensor | 1 | Receiver |
-| Waveshare 4.2" e-Paper display Rev 2.2 | 1 | Receiver |
-| TLV62569 3.3 V buck converter | 3 | All units |
 | 433 MHz antenna | 3 | All radio modules |
-| AAA lithium battery | 6 | Transmitters |
+| Adafruit SHT45 (temperature/humidity) | 2 | Transmitters only |
+| Waveshare BMP390 (pressure) | 1 | Receiver only |
+| Waveshare 4.2" e-Paper display Rev 2.2 | 1 | Receiver |
+| TPS63900 3.3 V buck-boost regulator | 3 | All units |
+| AAA lithium primary battery | 6 | Transmitters (3 each) |
 | AA battery | 3 | Receiver |
+
+---
+
+## 5. Notes and Unverified Items
+
+- **433 MHz regulatory limits have not been checked.** Depending on
+  region, the 433 MHz ISM band carries duty-cycle restrictions. A
+  5-minute reporting interval is almost certainly compliant, but this
+  has not been verified against local rules.
+- The TPS63900 recommendation above is based on datasheet figures;
+  neither availability nor real-world standby current has been measured.
+- Complete-system standby current should be verified on the bench with
+  USB disconnected, powered exactly as in normal battery operation.

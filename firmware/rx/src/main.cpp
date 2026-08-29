@@ -2,6 +2,8 @@
 #include <Adafruit_TinyUSB.h>
 #include <Adafruit_SPIFlashBase.h>
 
+#include "telemetry.h"  // on-board voltage / temperature / reset-reason readings
+
 // --- Experiment: periodic low-power sleep ------------------------------------
 //
 // One cycle = LED on for 1 s, then 10 s asleep, forever. The on-board flash
@@ -22,8 +24,12 @@ static const uint32_t SLEEP_MS = 10000;  // asleep, LED off
 //
 // The XIAO nRF52840 carries a 2 MB Puya P25Q16H flash chip wired to the
 // nRF52840's QSPI peripheral (the PIN_QSPI_* pins in the board's variant.h).
-// Nothing in this sketch stores anything there yet, but an idle flash chip
-// still sits in standby drawing ~15 uA, which is a lot next to a sleeping MCU.
+// Nothing in this sketch stores anything there yet, but the chip powers up in
+// standby and stays there, drawing ISB1 = 18 uA typical — on its own nearly
+// twice the whole ~10 uA idle budget, and roughly six times what the sleeping
+// MCU costs. The datasheet is explicit that simply deselecting the chip is not
+// enough: "When CS# goes high, it's only in standby mode not deep power-down
+// mode." Only the 0xB9 command drops it to ISB2 = 1.0 uA typical.
 //
 // Only the transport layer of Adafruit's SPIFlash library is used — raw chip
 // commands plus reads — so the SdFat filesystem it can also provide never gets
@@ -70,8 +76,15 @@ static void setLed(bool red, bool green, bool blue) {
 // to it. The order matters: 0xB9 has to reach the chip while the bus is still
 // alive. Ending the transport calls nrfx_qspi_uninit(), which deactivates and
 // disables QSPI — and that path also applies Nordic's workaround for nRF52840
-// anomaly 122, where an idle-but-enabled QSPI block keeps drawing current (see
-// nrf_qspi_disable() in the core's nordic/nrfx/hal/nrf_qspi.h:665).
+// anomaly 122, where a QSPI block that has been activated once keeps drawing
+// current even after being disabled. The workaround is the undocumented
+// register poke in nrf_qspi_disable() (nordic/nrfx/hal/nrf_qspi.h:669); it is
+// the single largest saving here, worth roughly 630 uA against ~10 uA without
+// it, i.e. two orders of magnitude.
+//
+// Both halves are needed and neither substitutes for the other: 0xB9 puts the
+// flash chip to sleep, nrfx_qspi_uninit() puts the nRF52840's controller to
+// sleep. Skipping either one on its own blows the idle budget.
 static void flashSleep() {
     flashTransport.runCommand(FLASH_CMD_DEEP_POWER_DOWN);
     flashTransport.end();
@@ -160,7 +173,15 @@ void setup() {
     // random() is a deterministic pseudo-random sequence: without a seed every
     // reset would read the same addresses. A0 (= D0) is left unconnected, so
     // its floating ADC reading is noisy enough to vary the sequence per boot.
+    //
+    // This has to happen before telemetryBegin(): that call switches the ADC to
+    // 16x oversampling, and averaging is exactly what removes the noise on a
+    // floating pin that the seed depends on.
     randomSeed(analogRead(A0));
+
+    // Configure the ADC for rail readings, calibrate it, and print the boot
+    // summary (reset reason, rail voltage, die temperature, USB).
+    telemetryBegin();
 
     // Wake the chip before probing it. A reset — including the one at the end
     // of every firmware upload — does not power-cycle the flash, so if the
@@ -233,6 +254,8 @@ void loop() {
     // is real elapsed time and should read very close to SLEEP_MS.
     Serial.printf("cycle %lu: woke up after %lu ms\n",
                   (unsigned long)cycle, (unsigned long)(millis() - sleep_start));
+
+    telemetryReport(cycle);
 }
 
 // Wear: this cycle is harmless to the flash. Wear-out in NOR flash comes from
@@ -253,3 +276,6 @@ void loop() {
 //     but only after confirming against the XIAO schematic that the required
 //     DCC/DEC4 inductors are populated — setting it without them makes the
 //     supply unstable.
+//
+// The telemetry printed each cycle costs nothing worth counting against that
+// budget; see the note at the end of telemetry.cpp.

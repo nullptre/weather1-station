@@ -1,0 +1,403 @@
+# Lessons Learned — Power Budget and On-Board Telemetry
+
+Recorded 2026-08-29, from research done while adding voltage/temperature
+telemetry to `firmware/rx/src/main.cpp`.
+
+Scope: what the receiver can measure about its own power, what the real
+idle-current numbers are, and which of them threaten the **~10 µA idle**
+target.
+
+This file quantifies several questions that
+[`../hardware-architecture.md`](../hardware-architecture.md) raises but
+deliberately leaves open — §16 (regulator quiescent current), §18 (guard
+interval), §22 (clock drift). It does not replace that document.
+
+## Evidence Tiers
+
+Every number below is tagged, because they are not equally trustworthy:
+
+- **[DS]** — read directly out of the manufacturer datasheet during this
+  research. Trust it as a typical value; still subject to part-to-part
+  spread and temperature.
+- **[SRC]** — read out of the installed framework source on this machine,
+  with file and line. Exact and verifiable.
+- **[COM]** — community-measured figure. Indicative only.
+- **[TBM]** — **to be measured.** Not yet verified on our hardware.
+
+---
+
+## 1. The Headline Finding: the Regulator Dominates Everything
+
+**The TLV62569 in the current BOM draws 35 µA quiescent, on its own.**
+
+From the TI datasheet Electrical Characteristics table, verbatim: [DS]
+
+```
+IQ    Quiescent current into VIN pin    Not switching    TYP 35 uA
+ISD   Shutdown current into VIN pin     EN = 0 V         TYP 0.1  MAX 2 uA
+```
+
+That is **3.5× the entire ~10 µA idle target**, drawn continuously from
+the battery, no matter what the firmware does. It is roughly **ten times**
+the sleeping MCU. At light load the converter sits in PFM/power-save and
+is mostly not switching, so the "not switching" 35 µA is the applicable
+figure, not a worst case.
+
+**Consequence: the ~10 µA system idle target is unreachable with this
+regulator.** No amount of firmware work changes that. Every other
+optimization in this document is worth single-digit microamps; this one
+part is worth 35.
+
+If ~10 µA system idle is a firm requirement, the regulator has to be a
+nanoamp-class part. The relevant spec to shop on is **operating quiescent
+current**, not efficiency — at these loads efficiency curves are
+irrelevant and Iq is everything. Parts in the right class, as starting
+points for evaluation rather than recommendations:
+
+- Buck, ~60 nA Iq class (e.g. TPS62840) — keeps buck efficiency for the
+  radio-TX current spikes.
+- Buck, ~360 nA Iq class (e.g. TPS62740) — adds selectable output.
+- LDO, ~25 nA Iq class (e.g. TPS7A02) — simplest, but an LDO wastes the
+  4.5 V → 3.3 V headroom as heat, so it trades standby current against
+  usable battery capacity. Probably wrong for 3×AA, possibly right for
+  3×NiMH where the headroom is small anyway.
+
+Final part choice is a hardware decision, not made here.
+
+### NiMH interaction worth remembering
+
+3×NiMH is ~3.6 V nominal, sagging toward ~3.3 V. A buck feeding a 3.3 V
+rail from that is near dropout, and the TLV62569 advertises 100 % duty
+cycle for lowest dropout — meaning it degrades to a pass-through and the
+3V3 rail then **follows** the battery. That interacts with §5 below: in
+that regime `analogReadVDD()` becomes a genuine battery gauge instead of
+a flat 3.3 V reading.
+
+---
+
+## 2. nRF52840 Sleep Current — Confirmed, With a Correction
+
+| Mode | Typ | Tier |
+|---|---:|---|
+| System ON, **full RAM retention**, RTC running | **3.16 µA** | [DS] |
+| System ON, no RAM retention, wake on RTC, 3 V | 1.5 µA | [DS] |
+| System OFF (XIAO board level, measured) | ~2.5 µA | [COM] |
+| System ON + timer wake (XIAO board level, measured) | ~5 µA | [COM] |
+
+The commonly repeated "2–3 µA" is optimistic. **3.16 µA is our applicable
+figure** — the firmware retains all 256 kB, and FreeRTOS plus the Arduino
+core give no practical way to drop RAM blocks.
+
+Notes:
+
+- Feeding a regulated source into the **3V3 pin** does not change this:
+  3V3 on the XIAO *is* the nRF52840's VDD pin, and 3.3 V vs the
+  datasheet's 3 V condition is negligible at these currents.
+- Back-feeding 3V3 bypasses the on-board LDO's conversion loss but does
+  **not** disconnect it. Leakage back through it is unspecified; the
+  ~5 µA community board-level figure already includes whatever it is.
+- The firmware is already in this mode. `delay()` on this core is
+  `vTaskDelay()`, and with `configUSE_TICKLESS_IDLE=1` the idle task
+  stops the tick, arms RTC1 COMPARE0 and executes WFE. Nothing to change.
+
+**Source note:** the `infocenter.nordicsemi.com` PDF links are dead —
+they 301 to the docs root. Every mirrored copy of the Product
+Specification exceeds automated fetch size limits. The two figures above
+come from Nordic's own **nRF52840 SoC Product Brief v3.0**.
+
+---
+
+## 3. Flash and QSPI Power-Down Are Both Mandatory
+
+This is the biggest firmware-side saving, and it is **two separate
+things** that do not substitute for each other.
+
+### 3a. The flash chip — command `0xB9`
+
+Puya P25Q16H, 2 MB, on the XIAO's QSPI pins: [DS]
+
+| Parameter | Symbol | Typ |
+|---|---|---:|
+| Standby (powered, CS# high) | ISB1 | **18 µA** |
+| Deep power-down (after `0xB9`) | ISB2 | **1.0 µA** |
+| Active read @ 33 MHz | — | 2.0 mA |
+| Active program/erase | — | 2.5 mA |
+
+18 µA is **nearly twice the entire idle budget**, from a chip the
+firmware does not yet even use. The chip powers up in standby after every
+POR and stays there, so there is no passive state that avoids it.
+
+The datasheet explicitly closes the obvious shortcut, verbatim:
+
+> "When CS# goes high, it's only in standby mode not deep power-down
+> mode. It's different from Standby mode."
+
+Deselecting the chip does nothing. Only `0xB9` reaches ISB2.
+
+Timing, which sets the firmware's delay constants: [DS]
+
+| Symbol | Meaning | Value |
+|---|---|---:|
+| tDP | CS# high → deep power-down | 3 µs |
+| tRES1 | CS# high → standby, without signature read | 8 µs |
+| tRES2 | CS# high → standby, with signature read | 8 µs |
+
+The current `FLASH_WAKE_US = 100` is correct with generous margin.
+
+### 3b. The QSPI controller — nRF52840 anomaly 122
+
+Once QSPI has been activated by `TASKS_ACTIVATE`, it **keeps drawing
+current even after being disabled**. Reported impact: **630 µA → ~10 µA**
+with the workaround applied. Two orders of magnitude — the single largest
+saving available.
+
+The workaround is an undocumented register poke, and the installed core
+**does** implement it: [SRC]
+
+```c
+// nordic/nrfx/hal/nrf_qspi.h:669, inside nrf_qspi_disable()
+*(volatile uint32_t *)0x40029054ul = 1ul;
+```
+
+Worth having confirmed — Adafruit carried an open feature request to add
+this, so older core versions may lack it. Re-check after any framework
+upgrade. It is reached via `flashTransport.end()` → `nrfx_qspi_uninit()`.
+
+### Cost of getting it wrong
+
+| Configuration | Idle |
+|---|---:|
+| MCU (3.16) + flash in DPD (1.0) | **~4.2 µA** ✓ |
+| …flash left in standby instead | ~21 µA — 2× over |
+| …QSPI left enabled instead | ~630 µA — 60× over |
+
+---
+
+## 4. LFXO Is What Makes the Synchronized Schedule Affordable
+
+`hardware-architecture.md` §18 and §22 flag clock drift and say the guard
+interval "should be determined experimentally". Here is the arithmetic
+that bounds it.
+
+**The XIAO variant uses the 32.768 kHz crystal, not the RC oscillator:** [SRC]
+
+```c
+// variants/Seeed_XIAO_nRF52840_Sense/variant.h:9
+#define USE_LFXO      // Board uses 32khz crystal for LF
+//#define USE_LFRC    // Board uses RC for LF
+```
+
+The crystal is also **empirically proven present and running**: with
+`USE_LFXO` the core selects `LFCLKSRC_SRC_Xtal` with no RC fallback, so an
+unpopulated crystal would mean LFCLK never starts, RTC1 never ticks, and
+`delay()` hangs. The 10 s sleep experiment reports ~10000 ms, so the LFXO
+is live.
+
+Why it matters more than the MCU sleep current — at a 60 s sync interval,
+assuming a ~4 ms packet and CC1101 RX at ~16 mA:
+
+| Clock | Relative drift, both ends | Drift over 60 s | RX window | Averaged radio cost |
+|---|---:|---:|---:|---:|
+| **LFXO** (±20 ppm) | 40 ppm | 2.4 ms | ~9 ms | **~2.4 µA** |
+| LFRC (±250 ppm calibrated) | 500 ppm | 30 ms | ~64 ms | ~17 µA |
+
+**The RC oscillator alone would blow the budget roughly twice over, while
+the MCU sleep difference between the two is a fraction of a microamp.**
+This confirms the principle already stated in §18 of the architecture
+doc, with numbers: guard-window time is worth ~7× more than MCU sleep
+optimization.
+
+Scaling: drift is linear in the sync interval. At 5 min between syncs,
+LFXO drift is 12 ms and the window ~28 ms. **Longer sync intervals save
+wake-ups but widen every listening window** — there is an optimum, and it
+should be computed once the packet length and bitrate are fixed. [TBM]
+
+---
+
+## 5. What the Board Can and Cannot Measure About Itself
+
+### Voltage — yes, and essentially free
+
+The SAADC has an internal input hard-wired to the chip's own VDD pin
+(`SAADC_CH_PSELP_PSELP_VDD`), which on the XIAO **is** the 3V3 rail. No
+divider, no pin consumed, no standing current. Exposed by the core as
+`analogReadVDD()`.
+
+Configuration used: 12-bit, internal 0.6 V reference, gain 1/6 → 3.6 V
+full scale (the only gain that fits 3.3 V without clipping), 16×
+oversampling. 3600/4096 = 0.879 mV per count.
+
+Two non-obvious details, both handled in the firmware:
+
+- `analogCalibrateOffset()` does **not** write `CH[0].CONFIG`; it
+  calibrates against whatever is left in the registers [SRC:
+  `wiring_analog_nRF52.c:287`]. A throwaway read must come first to put
+  the intended gain and reference there.
+- Offset drifts with temperature. Nordic recommends recalibrating after
+  ~10 °C — relevant for an outdoor node. The firmware recalibrates using
+  the die temperature it already reads.
+- Seed `random()` from a floating pin **before** enabling oversampling —
+  averaging is precisely what destroys the noise the seed depends on.
+
+### The 3V3 reading is not a fuel gauge
+
+The 3V3 pin is the **regulated** output of the buck. A buck holds its
+output flat while its input falls, so this reads ~3300 mV for most of the
+battery's life and then falls off a cliff. It is a **rail-health and
+end-of-life detector**, not a state-of-charge gauge.
+
+A real SoC reading needs the voltage *before* the regulator — a divider
+on A0–A5, which needs external parts. (The XIAO's own P0.31 divider sits
+on the unused BAT charger node and costs ~2 µA standing when enabled,
+which is why `initVariant()` leaves `VBAT_ENABLE` HIGH [SRC:
+`variant.cpp:60`]. Not useful to us.)
+
+Exception: the NiMH / 100 %-duty case in §1, where the rail does track
+the battery.
+
+### Current — no. Not possible.
+
+**There is no way to measure supply current with on-board hardware.** It
+needs a sense element in series with the supply and there is none: the
+nRF52840 has no current-sense peripheral, and the XIAO carries no shunt,
+no fuel-gauge IC (MAX17048 / LC709203F class) and no INA219-style
+monitor. A chip cannot see its own supply current from the inside. Power
+consumption follows from current, so it cannot be measured either.
+
+**Charge accounting was tried and then deliberately removed.** The
+firmware knows exactly how long it spends awake vs. asleep, so time × a
+per-state current measured once on the bench would give running µAh,
+average µA and projected pack life. It was implemented, then dropped: it
+is an estimate wearing the costume of a reading, and the constants it
+depends on can only come from a bench meter anyway. **The firmware
+reports only what it actually measures.** Consumption gets measured with
+a real instrument (Power Profiler Kit II, µCurrent, or a meter in series
+with the 3V3 feed), not inferred on-chip. [TBM]
+
+### Other free on-board metrics
+
+- **Die temperature** — TEMP peripheral, ~0.25 °C resolution but only
+  ±5 °C absolute. Housekeeping, not weather; the SHT45 does weather. Also
+  drives the ADC recalibration decision.
+- **Reset reason** — must be read via `readResetReason()`; the core
+  latches and clears `POWER->RESETREAS` in `init()` before `setup()` runs
+  [SRC: `wiring.c:37,72`]. **The valuable case is `RESETREAS == 0`, which
+  means power-on _or brownout_.** Combined with min-VDD that is a solid
+  battery-is-dying diagnosis.
+- **USB power present** — `NRF_POWER->USBREGSTATUS`, VBUSDETECT bit.
+- **Min/max VDD since boot** — the minimum catches droop when the CC1101
+  hits ~30 mA on TX, which is how a too-weak supply announces itself
+  before it browns the board out.
+
+### Cost of the telemetry
+
+Negligible, and worth stating so it is not re-litigated: one VDD reading
+is a 16× burst at ~1.2 mA for well under 100 µs; one temperature reading
+is ~36 µs. Once per cycle this averages to **single-digit nanoamps** —
+four orders of magnitude under budget. The core disables the SAADC after
+every conversion [SRC: `wiring_analog_nRF52.c:226`]. The only way this
+becomes expensive is driving `NRF_SAADC` directly and leaving it enabled,
+which costs ~1 mA continuously.
+
+---
+
+## 6. System Idle Budget
+
+Firmware-controllable items are settled; the hardware items are not.
+
+| Item | Idle | Tier |
+|---|---:|---|
+| **TLV62569 regulator quiescent** | **35 µA** | [DS] |
+| nRF52840, System ON + full RAM + RTC | 3.16 µA | [DS] |
+| P25Q16H flash, deep power-down | 1.0 µA | [DS] |
+| CC1101, power-down (`SPWD` strobe) | ~0.2 µA | [DS] |
+| Waveshare 4.2" e-paper module | **unknown** | [TBM] |
+| SHT45 / BMP390 idle | small, unconfirmed | [TBM] |
+| XIAO board leakage (back-fed 3V3) | included in ~5 µA | [COM] |
+
+**The regulator is ~10× everything else combined.** Until it is replaced,
+measuring the rest precisely is of limited value.
+
+### Two remaining firmware/hardware risks
+
+1. **The e-paper module.** The panel holds its image at zero power, but
+   the Waveshare carrier board is the usual offender — controller deep
+   sleep plus level shifters and boost circuitry, often tens of µA with
+   no power gating. Budget for switching its rail with a load switch or
+   FET. Likely the second-largest consumer after the regulator. [TBM]
+2. **The CC1101 needs an explicit `SPWD` strobe.** ~0.2 µA in power-down;
+   left idle after RX it is milliamps. It will not sleep on its own.
+
+---
+
+## 7. Measurement Practice
+
+- **Measure on battery, USB unplugged.** On USB the numbers are
+  meaningless: the USB peripheral stays powered and the host's
+  per-millisecond start-of-frame packets keep waking the CPU, costing
+  milliamps that swamp everything. The firmware prints a warning when it
+  detects VBUS.
+- **Average current is what drains the pack, not sleep current.** The
+  ~10 µA goal is about the sleeping state, but a short expensive wake-up
+  can dominate a long cheap sleep. `averageCurrentUa()` reports the
+  figure that actually matters.
+- Not yet enabled, deliberately: the internal DC/DC (`NRF_POWER->DCDCEN`)
+  needs the DCC/DEC4 inductors confirmed populated on the XIAO schematic
+  first — setting it without them makes the supply unstable. It mostly
+  helps the *active* current (roughly halves it), not sleep. [TBM]
+- Not implemented: `POWER->POFCON`, the power-fail comparator —
+  asynchronous brownout warning at a threshold selectable 1.7–3.0 V, no
+  measurable current cost. Worth adding once there is something useful to
+  do with the warning (park the radio, flush a reading to flash). It
+  shares `POWER_CLOCK_IRQn` with the core and SoftDevice, so it needs
+  careful hookup rather than a drop-in.
+
+---
+
+## 8. Framework Reference
+
+The telemetry itself lives in `firmware/rx/src/telemetry.{h,cpp}`, kept
+out of `main.cpp` so the sleep/flash experiment stays readable.
+
+Framework line references verified against
+`framework-arduinoadafruitnrf52 @ 1.10101.0` as installed. Re-check after
+any framework upgrade.
+
+| What | Where |
+|---|---|
+| `analogReadVDD()` — reads chip VDD via SAADC | `cores/nRF5/wiring_analog_nRF52.c:282` |
+| SAADC disabled after every conversion | `cores/nRF5/wiring_analog_nRF52.c:226` |
+| `analogCalibrateOffset()` — does not set CH config | `cores/nRF5/wiring_analog_nRF52.c:287` |
+| `readCPUTemperature()` — handles SoftDevice, stops TEMP | `cores/nRF5/wiring.c:159` |
+| `readResetReason()` — latched RESETREAS accessor | `cores/nRF5/wiring.c:37,72` |
+| Anomaly 122 workaround | `nordic/nrfx/hal/nrf_qspi.h:669` |
+| `USE_LFXO` for this board | `variants/Seeed_XIAO_nRF52840_Sense/variant.h:9` |
+| VBAT divider left disabled at boot | `variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:60` |
+| Float printf enabled (`-u _printf_float`) | platform link flags — `%f` works |
+
+---
+
+## 9. Open Items
+
+- [ ] Replace the TLV62569, or formally relax the ~10 µA target. **Blocks
+      the whole budget.**
+- [ ] Measure e-paper module idle current; decide on rail gating.
+- [ ] Measure awake and sleep current on battery with a real meter, and
+      record the figures here.
+- [ ] Confirm DCC/DEC4 inductors on the XIAO schematic, then evaluate
+      `DCDCEN` for the awake portion.
+- [ ] Compute the optimal sync interval once packet length and bitrate
+      are fixed (§4 trade-off).
+- [ ] Confirm CC1101 `SPWD` is issued on every sleep path.
+
+---
+
+## Sources
+
+- [nRF52840 SoC Product Brief v3.0](https://www.mouser.com/datasheet/2/297/nrf52840_soc_v3_0-2942478.pdf)
+- [nRF52840 Product Specification v1.5](https://files.seeedstudio.com/wiki/XIAO-BLE/nrf52840_datasheet.pdf)
+- [Nordic errata 122 — QSPI uses current after being disabled](https://docs.nordicsemi.com/bundle/errata_nRF52840_EngB/page/ERR/nRF52840/EngineeringB/latest/anomaly_840_122.html)
+- [Zephyr anomaly 122 workaround PR (630 µA → 10 µA)](https://github.com/zephyrproject-rtos/zephyr/pull/34405)
+- [Puya P25Q16H datasheet](https://files.seeedstudio.com/wiki/github_weiruanexample/Flash_P25Q16H-UXH-IR_Datasheet.pdf)
+- [TI TLV62569 datasheet](https://www.ti.com/lit/ds/symlink/tlv62569.pdf)
+- [Seeed forum — realistic XIAO nRF52840 sleep currents](https://forum.seeedstudio.com/t/realistic-expectations-of-sleep-currents-on-xiao-nrf52840-help/294652)

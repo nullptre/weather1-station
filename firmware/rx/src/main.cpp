@@ -1,6 +1,18 @@
 #include <Arduino.h>
 #include <Adafruit_TinyUSB.h>
 
+// The XIAO nRF52840's "LED_BUILTIN" is one of three separate LEDs (red, green,
+// blue) behind a single lens, so a color is just a mix of the three
+// brightnesses. They share a common anode on 3V3, i.e. they are active LOW:
+// pulling a pin low lights that channel, hence the `255 - value` below.
+// analogWrite() drives the pins with hardware PWM at 8-bit resolution by
+// default, and also takes care of configuring them as outputs.
+static void setColor(uint8_t r, uint8_t g, uint8_t b) {
+    analogWrite(LED_RED,   255 - r);
+    analogWrite(LED_GREEN, 255 - g);
+    analogWrite(LED_BLUE,  255 - b);
+}
+
 void setup() {
     // Not needed here: we build with CFG_DEBUG=1 (see platformio.ini), and at
     // that level the core already runs `if(!Serial) Serial.begin(115200);`
@@ -17,17 +29,26 @@ void setup() {
         delay(10);
     }
 
-    pinMode(LED_BUILTIN, OUTPUT);
+    setColor(0, 0, 0);  // LED off
+
+    // random() is a deterministic pseudo-random sequence: without a seed every
+    // reset produces the same colors. A0 (= D0) is left unconnected, so its
+    // floating ADC reading is noisy enough to vary the sequence per boot.
+    randomSeed(analogRead(A0));
 
     Serial.println("Weather station starting");
 }
 
 void loop() {
-    digitalWrite(LED_BUILTIN, LOW);
-    Serial.println("LED ON");
+    uint8_t r = random(256);  // random(n) returns 0..n-1
+    uint8_t g = random(256);
+    uint8_t b = random(256);
+
+    setColor(r, g, b);
+    Serial.printf("LED ON  r=%u g=%u b=%u\n", r, g, b);
     delay(1000);
 
-    digitalWrite(LED_BUILTIN, HIGH);
+    setColor(0, 0, 0);
     Serial.println("LED OFF");
     delay(1000);
 }

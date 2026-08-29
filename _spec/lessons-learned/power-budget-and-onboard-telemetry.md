@@ -69,7 +69,7 @@ Final part choice is a hardware decision, not made here.
 3×NiMH is ~3.6 V nominal, sagging toward ~3.3 V. A buck feeding a 3.3 V
 rail from that is near dropout, and the TLV62569 advertises 100 % duty
 cycle for lowest dropout — meaning it degrades to a pass-through and the
-3V3 rail then **follows** the battery. That interacts with §5 below: in
+3V3 rail then **follows** the battery. That interacts with §6 below: in
 that regime `analogReadVDD()` becomes a genuine battery gauge instead of
 a flat 3.3 V reading.
 
@@ -173,7 +173,120 @@ upgrade. It is reached via `flashTransport.end()` → `nrfx_qspi_uninit()`.
 
 ---
 
-## 4. LFXO Is What Makes the Synchronized Schedule Affordable
+## 4. The Sense Extras Are Powered Straight From GPIO Pins
+
+The Sense variant adds an **LSM6DS3TR-C** 6-axis IMU and an
+**MSM261D3526H1CPM** PDM microphone. This firmware uses neither, and
+neither switches itself off.
+
+### The topology: the GPIO *is* the rail
+
+There is no load switch. Zephyr's devicetree for the identical board: [SRC]
+
+``` dts
+lsm6ds3tr-c-en {
+    compatible = "regulator-fixed-sync", "regulator-fixed";
+    enable-gpios = <&gpio1 8 (NRF_GPIO_DRIVE_S0H1 | GPIO_ACTIVE_HIGH)>;
+    startup-delay-us = <3000>;
+};
+msm261d3526hicpm-c-en {
+    compatible = "regulator-fixed";
+    enable-gpios = <&gpio1 10 (NRF_GPIO_DRIVE_S0H1 | GPIO_ACTIVE_HIGH)>;
+};
+```
+
+Two facts fall out of those two lines:
+
+- **`GPIO_ACTIVE_HIGH` → LOW is off.** Independently confirmed by the
+  Arduino core's own PDM driver, which drives the pin HIGH in `begin()`
+  and LOW in `end()` [SRC: `libraries/PDM/src/PDM.cpp:132,165`].
+- **`S0H1` — high drive on the `1` side — means the pin sources the
+  chip's entire supply current.** You only need high drive if the pin
+  *is* the supply. These are not enable inputs into a switch.
+
+### The pins were left floating, which is the bad case
+
+`initVariant()` configures the LEDs, `VBAT_ENABLE`, the charge-current
+pin and QSPI CS, and **never touches these two** [SRC:
+`variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:58`]. They therefore kept
+the nRF52840 GPIO reset state — input, input buffer disconnected, no
+pull. Both supply rails floated, and each chip sat on an undriven rail in
+an undefined state. `hardware-architecture.md` §3.1 already warned that
+"if they are left floating or high, standby current will be significantly
+higher".
+
+### What the saving actually is
+
+**Not** the gap between "powered" and "powered down". Datasheet
+power-down figures are the wrong number here — and published values for
+the LSM6DS3TR-C disagree anyway (3 µA and 6 µA both circulate, probably
+confusing it with the older LSM6DS3). None of them apply, because the
+firmware is not putting a powered chip into a low-power mode. It is
+removing the supply.
+
+With the pins driven LOW the rails are tied to ground and both chips draw
+**zero**, exactly, no datasheet required. The saving is therefore
+whatever they were drawing while floating — undefined by construction,
+and settleable only with a meter. [TBM]
+
+### Cost and placement
+
+Two `digitalWrite()`s, once, at the top of `setup()` —
+`senseChipsPowerOff()` in `main.cpp`. It deliberately does **not** go in
+the per-cycle sleep path: nothing ever turns these chips back on, so once
+is enough. `setup()` is also the earliest the sketch can act, because
+`initVariant()` has already run by then.
+
+### Two traps for later
+
+- `PIN_LSM6DS3TR_C_POWER` and `PIN_PDM_PWR` are defined by **all four**
+  XIAO nRF52840 variant headers, Sense and non-Sense alike. **The define
+  is not a Sense detector.** On a non-Sense board P1.08/P1.10 are
+  unrouted and the writes are harmless no-ops.
+- To use the IMU later: drive HIGH and wait **~3 ms**
+  (`startup-delay-us` above) before addressing it. Arduino's
+  `pinMode(OUTPUT)` selects standard drive, not the `S0H1` Zephyr uses.
+
+### One thing still unverified
+
+If the IMU's `Wire1` pull-ups (P0.07 / P0.27) are tied to a permanent 3V3
+rail rather than to the switched `6D_PWR` net, grounding that net lets
+current run from 3V3 through the pull-ups and the IMU's ESD diodes into
+the grounded rail. Power-gated sensor designs normally put the pull-ups
+on the switched net precisely to avoid this, and the XIAO very likely
+does, but it has not been checked against the schematic. It would show up
+as idle current going **up** after this change rather than down — worth
+knowing before blaming the meter. [TBM]
+
+With typical 4.7k–10k pull-ups the wrong case is ~250–550 µA *per line*,
+both lines idling high — call it 0.5–1 mA. That is not a rounding error
+against a ~10 µA budget; it is the same order of mistake as leaving QSPI
+enabled.
+
+**The test is wired into the firmware.** `senseChipsPowerOff()` in
+`main.cpp` carries the full procedure, and the comparison case is a build
+flag rather than a hand-edit:
+
+| Build | Rails | Boot log says |
+|---|---|---|
+| default | grounded | `supply rails GROUNDED` |
+| `-DSENSE_CHIPS_POWER_OFF=0` | floating (old behaviour) | `supply rails FLOATING` |
+
+Measure both on battery with USB unplugged. Lower in the default build is
+the expected result. Higher means the pull-ups are on permanent 3V3.
+
+If it does come out backwards, the answer is **not** reverting to
+floating — in that topology the pull-ups parasitically power the IMU
+through the same ESD diodes anyway, just at a degraded voltage. The
+option to measure instead is driving the rail **HIGH**: the IMU is then
+properly powered and sits in its register default, which is power-down,
+while the pull-ups see roughly equal voltage at both ends and stop
+conducting into the diodes. A few µA of a properly powered idle chip
+beats a milliamp of diode current.
+
+---
+
+## 5. LFXO Is What Makes the Synchronized Schedule Affordable
 
 `hardware-architecture.md` §18 and §22 flag clock drift and say the guard
 interval "should be determined experimentally". Here is the arithmetic
@@ -214,7 +327,7 @@ should be computed once the packet length and bitrate are fixed. [TBM]
 
 ---
 
-## 5. What the Board Can and Cannot Measure About Itself
+## 6. What the Board Can and Cannot Measure About Itself
 
 ### Voltage — yes, and essentially free
 
@@ -301,7 +414,7 @@ which costs ~1 mA continuously.
 
 ---
 
-## 6. System Idle Budget
+## 7. System Idle Budget
 
 Firmware-controllable items are settled; the hardware items are not.
 
@@ -311,6 +424,8 @@ Firmware-controllable items are settled; the hardware items are not.
 | nRF52840, System ON + full RAM + RTC | 3.16 µA | [DS] |
 | P25Q16H flash, deep power-down | 1.0 µA | [DS] |
 | CC1101, power-down (`SPWD` strobe) | ~0.2 µA | [DS] |
+| LSM6DS3TR-C IMU, rail grounded (§4) | 0 | — |
+| MSM261D3526H1CPM mic, rail grounded (§4) | 0 | — |
 | Waveshare 4.2" e-paper module | **unknown** | [TBM] |
 | SHT45 / BMP390 idle | small, unconfirmed | [TBM] |
 | XIAO board leakage (back-fed 3V3) | included in ~5 µA | [COM] |
@@ -330,7 +445,7 @@ measuring the rest precisely is of limited value.
 
 ---
 
-## 7. Measurement Practice
+## 8. Measurement Practice
 
 - **Measure on battery, USB unplugged.** On USB the numbers are
   meaningless: the USB peripheral stays powered and the host's
@@ -354,7 +469,7 @@ measuring the rest precisely is of limited value.
 
 ---
 
-## 8. Framework Reference
+## 9. Framework Reference
 
 The telemetry itself lives in `firmware/rx/src/telemetry.{h,cpp}`, kept
 out of `main.cpp` so the sleep/flash experiment stays readable.
@@ -373,11 +488,14 @@ any framework upgrade.
 | Anomaly 122 workaround | `nordic/nrfx/hal/nrf_qspi.h:669` |
 | `USE_LFXO` for this board | `variants/Seeed_XIAO_nRF52840_Sense/variant.h:9` |
 | VBAT divider left disabled at boot | `variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:60` |
+| `initVariant()` — never touches the IMU/mic power pins | `variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:58` |
+| Mic power pin HIGH = on, LOW = off | `libraries/PDM/src/PDM.cpp:132,165` |
+| `PIN_LSM6DS3TR_C_POWER` / `PIN_PDM_PWR` defined on **all four** variants | `variants/*/variant.h` |
 | Float printf enabled (`-u _printf_float`) | platform link flags — `%f` works |
 
 ---
 
-## 9. Open Items
+## 10. Open Items
 
 - [ ] Replace the TLV62569, or formally relax the ~10 µA target. **Blocks
       the whole budget.**
@@ -387,8 +505,15 @@ any framework upgrade.
 - [ ] Confirm DCC/DEC4 inductors on the XIAO schematic, then evaluate
       `DCDCEN` for the awake portion.
 - [ ] Compute the optimal sync interval once packet length and bitrate
-      are fixed (§4 trade-off).
+      are fixed (§5 trade-off).
 - [ ] Confirm CC1101 `SPWD` is issued on every sleep path.
+- [ ] Measure idle current before/after grounding P1.08 and P1.10, to put
+      a number on what the floating Sense rails were costing (§4).
+- [ ] Confirm the `Wire1` pull-ups sit on the switched `6D_PWR` net, not
+      on permanent 3V3 (§4). If they do not, grounding the rail *raises*
+      idle current by ~0.5–1 mA. Run the A/B in §4 (default build vs
+      `-DSENSE_CHIPS_POWER_OFF=0`) — no schematic needed, the meter
+      answers it directly.
 
 ---
 
@@ -401,3 +526,5 @@ any framework upgrade.
 - [Puya P25Q16H datasheet](https://files.seeedstudio.com/wiki/github_weiruanexample/Flash_P25Q16H-UXH-IR_Datasheet.pdf)
 - [TI TLV62569 datasheet](https://www.ti.com/lit/ds/symlink/tlv62569.pdf)
 - [Seeed forum — realistic XIAO nRF52840 sleep currents](https://forum.seeedstudio.com/t/realistic-expectations-of-sleep-currents-on-xiao-nrf52840-help/294652)
+- [Zephyr `xiao_ble_nrf52840_sense.dts` — IMU/mic regulator nodes, the ACTIVE_HIGH + S0H1 evidence](https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/seeed/xiao_ble/xiao_ble_nrf52840_sense.dts)
+- [ST LSM6DS3TR-C datasheet](https://www.st.com/resource/en/datasheet/lsm6ds3tr-c.pdf)

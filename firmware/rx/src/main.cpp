@@ -72,6 +72,119 @@ static void setLed(bool red, bool green, bool blue) {
     digitalWrite(LED_BLUE,  blue  ? LOW : HIGH);
 }
 
+// --- Sense-only extras: IMU and microphone -----------------------------------
+//
+// This is the "Sense" board, which carries two chips the plain XIAO does not: an
+// LSM6DS3TR-C 6-axis IMU and an MSM261D3526H1CPM PDM microphone. This firmware
+// uses neither, and neither switches itself off.
+//
+// Each chip's supply comes straight off a GPIO pin — there is no load switch in
+// between. Zephyr's board definition for this same hardware spells the topology
+// out (zephyr/boards/seeed/xiao_ble/xiao_ble_nrf52840_sense.dts):
+//
+//   lsm6ds3tr-c-en        { enable-gpios = <&gpio1 8  (NRF_GPIO_DRIVE_S0H1 | GPIO_ACTIVE_HIGH)>;
+//                           startup-delay-us = <3000>; };
+//   msm261d3526hicpm-c-en { enable-gpios = <&gpio1 10 (NRF_GPIO_DRIVE_S0H1 | GPIO_ACTIVE_HIGH)>; };
+//
+// Two things follow. ACTIVE_HIGH means LOW is off. And the high-drive "1" side
+// (S0H1 = standard drive for 0, high drive for 1) is only needed because the pin
+// has to source the chip's entire supply current — which confirms the pin *is*
+// the rail, not an enable input into a switch. The core's own PDM driver agrees
+// on the polarity: PDM::begin() drives the pin HIGH
+// (libraries/PDM/src/PDM.cpp:132) and PDM::end() drives it LOW (:165).
+//
+// The board's initVariant() configures the LEDs, VBAT_ENABLE, the charge-current
+// pin and QSPI CS, but never touches these two
+// (variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:58). They therefore keep the
+// nRF52840's GPIO reset state — input, input buffer disconnected, no pull — so
+// both supply rails are left floating and each chip sits on an undriven rail in
+// an undefined state. Driving the pins LOW ties those rails to ground, which is
+// the only state in which the chips are unambiguously off and drawing nothing.
+//
+// Calling this once is enough: nothing here ever turns them back on, so it does
+// not belong in the per-cycle sleep path. It is called at the top of setup()
+// because that is the earliest the sketch gets control — initVariant() has
+// already run by then, so the rails cannot be grounded any sooner than this.
+//
+// Note that PIN_LSM6DS3TR_C_POWER and PIN_PDM_PWR are defined by all four XIAO
+// nRF52840 variant headers, Sense and non-Sense alike, so the presence of the
+// define says nothing about whether the chips are actually populated. On a
+// non-Sense board P1.08 and P1.10 are simply not routed anywhere and this
+// becomes a harmless no-op driving two unconnected pins.
+//
+// If the IMU is ever wanted: drive the pin HIGH and wait ~3 ms before talking to
+// it (the startup-delay-us above). Arduino's pinMode(OUTPUT) selects standard
+// drive rather than the S0H1 Zephyr uses, which is worth remembering if the
+// rail turns out not to come up cleanly.
+//
+// --- NOT YET VERIFIED: grounding the rail could cost current, not save it ----
+//
+// This is the one way this whole function could backfire, and it has not been
+// checked against the XIAO schematic. Read this before trusting any measurement.
+//
+// The IMU hangs off the internal Wire1 bus — P0.07 (SDA), P0.27 (SCL) — and an
+// I2C bus needs pull-up resistors somewhere. Where their top end is tied decides
+// whether grounding the supply rail is free:
+//
+//   - Pull-ups tied to the switched 6D_PWR net — the normal way to build a
+//     power-gated I2C sensor. They lose their supply along with the chip, so
+//     nothing flows anywhere and this function is free, as intended.
+//
+//   - Pull-ups tied to permanent 3V3 — then grounding the rail opens a DC path
+//     that did NOT exist while it floated:
+//
+//         3V3 -> pull-up -> IMU SDA/SCL pin -> its internal ESD clamp diode
+//             -> the IMU VDD net -> our GPIO, now holding that net at 0 V
+//
+//     With typical 4.7k-10k pull-ups that is roughly 250-550 uA per line, and
+//     both lines idle high, so call it 0.5-1 mA. That would not merely cancel
+//     the saving, it would dwarf the entire ~10 uA idle budget by two orders of
+//     magnitude — the same size of mistake as leaving QSPI enabled.
+//
+// Seeed almost certainly did the first one; the second would be a design error
+// on a board marketed on its standby current. But "almost certainly" is not a
+// measurement, and the downside is big enough to be worth ten minutes with a
+// meter.
+//
+// HOW TO TEST — needs a meter in series with the supply, running on battery
+// with USB unplugged (see the measurement note at the end of this file; on USB
+// the numbers are meaningless):
+//
+//   1. Build as-is, measure the sleep current.  -> rails GROUNDED
+//   2. Rebuild with -DSENSE_CHIPS_POWER_OFF=0,
+//      measure again.                           -> rails FLOATING (the old
+//                                                  pre-change behaviour)
+//   3. Compare. The boot log prints which mode the running build is in, so a
+//      saved log always says which number is which.
+//
+//        step 1 LOWER  -> expected. Pull-ups are on the switched net. Done.
+//        step 1 HIGHER -> the pull-ups are on permanent 3V3 and this function
+//                         is costing current rather than saving it.
+//
+// If it comes out the wrong way, the fix is NOT to go back to floating —
+// floating is its own undefined state, and in that topology the pull-ups
+// parasitically power the IMU through those same ESD diodes anyway, just at a
+// degraded voltage. The option to measure instead is driving the rail HIGH: the
+// IMU is then properly powered and sits in its register default, which is
+// power-down, while the pull-ups see roughly equal voltage on both ends and
+// stop conducting into the diodes. A few uA of a properly powered, idle chip
+// can easily beat a milliamp of diode current. Decide that with the meter.
+//
+// Set to 0 to build the step-2 comparison case above.
+#ifndef SENSE_CHIPS_POWER_OFF
+#define SENSE_CHIPS_POWER_OFF 1
+#endif
+
+static void senseChipsPowerOff() {
+#if SENSE_CHIPS_POWER_OFF
+    pinMode(PIN_LSM6DS3TR_C_POWER, OUTPUT);
+    digitalWrite(PIN_LSM6DS3TR_C_POWER, LOW);  // LSM6DS3TR-C IMU (P1.08)
+
+    pinMode(PIN_PDM_PWR, OUTPUT);
+    digitalWrite(PIN_PDM_PWR, LOW);            // PDM microphone  (P1.10)
+#endif
+}
+
 // Put the flash chip to sleep, then switch off the QSPI peripheral that talks
 // to it. The order matters: 0xB9 has to reach the chip while the bus is still
 // alive. Ending the transport calls nrfx_qspi_uninit(), which deactivates and
@@ -151,6 +264,13 @@ void setup() {
     // the first statement so any code added later to setup() stays covered.
     setLed(false, true, false);
 
+    // Ground the IMU and microphone supply rails before anything else runs.
+    // They are floating until this point, which is the one state the board
+    // documentation warns costs real standby current. Deliberately a no-op when
+    // built with -DSENSE_CHIPS_POWER_OFF=0, which is the comparison case for the
+    // pull-up test documented at the function.
+    senseChipsPowerOff();
+
     // Not needed here: we build with CFG_DEBUG=1 (see platformio.ini), and at
     // that level the core already runs `if(!Serial) Serial.begin(115200);`
     // before calling setup() (cores/nRF5/main.cpp:57), so the USB CDC
@@ -169,6 +289,17 @@ void setup() {
     Serial.println("Weather station starting");
     Serial.printf("Sleep experiment: LED on %lu ms, then asleep %lu ms\n",
                   (unsigned long)AWAKE_MS, (unsigned long)SLEEP_MS);
+
+    // Reported rather than done here: senseChipsPowerOff() already ran at the
+    // top of setup(), long before this serial port was usable. Which of the two
+    // modes the build is in gets printed so that a saved log always identifies
+    // the measurement it belongs to — see the pull-up test above.
+#if SENSE_CHIPS_POWER_OFF
+    Serial.println("Sense IMU + mic: supply rails GROUNDED (P1.08, P1.10 driven LOW)");
+#else
+    Serial.println("Sense IMU + mic: supply rails FLOATING "
+                   "(SENSE_CHIPS_POWER_OFF=0, pull-up comparison build)");
+#endif
 
     // random() is a deterministic pseudo-random sequence: without a seed every
     // reset would read the same addresses. A0 (= D0) is left unconnected, so
@@ -267,15 +398,22 @@ void loop() {
 // low-power numbers. The USB peripheral stays powered and the host sends a
 // start-of-frame packet every millisecond, each of which briefly wakes the CPU;
 // that alone costs a few mA and dwarfs everything else. Run the board from
-// battery to measure the sleep current. Two further steps, deliberately left
-// out here, would shave off a bit more:
-//   - this being a Sense board, cutting power to the on-board IMU and
-//     microphone (PIN_LSM6DS3TR_C_POWER and PIN_PDM_PWR, driven LOW), neither
-//     of which this firmware uses;
-//   - enabling the nRF52840's internal DC/DC regulator (NRF_POWER->DCDCEN = 1),
-//     but only after confirming against the XIAO schematic that the required
-//     DCC/DEC4 inductors are populated — setting it without them makes the
-//     supply unstable.
+// battery to measure the sleep current.
+//
+// The Sense board's IMU and microphone are now switched off in setup(); see
+// senseChipsPowerOff() above. How much that is worth is still unmeasured, and
+// it cannot be predicted from a datasheet: the saving is not the difference
+// between "powered" and "powered down", it is the difference between grounded
+// and the undefined floating-rail state the pins were left in before, which
+// only a meter can settle. That function carries the step-by-step A/B procedure
+// for measuring it, along with the one unverified schematic detail that could
+// make the result come out backwards. Do that test before trusting the number.
+//
+// One further step is still deliberately left out: enabling the nRF52840's
+// internal DC/DC regulator (NRF_POWER->DCDCEN = 1), but only after confirming
+// against the XIAO schematic that the required DCC/DEC4 inductors are populated
+// — setting it without them makes the supply unstable. It mostly helps the
+// active current, not sleep.
 //
 // The telemetry printed each cycle costs nothing worth counting against that
 // budget; see the note at the end of telemetry.cpp.

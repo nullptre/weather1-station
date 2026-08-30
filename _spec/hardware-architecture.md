@@ -16,14 +16,11 @@
 >     recommendation, not a validated choice — availability and
 >     real-world standby current are both unverified. §16.5 sets out what
 >     each device actually requires and where a cheaper part is fine.
-> 2.  **Power entry into the XIAO (§16.1).** BAT pad vs 3V3 pin is
->     undecided, and the BAT pad interacts with the on-board Li-ion
->     charger when USB-C is connected — which this design does routinely.
-> 3.  **GPIO budget is exactly full (§12).** 11 signals, 11 pads, zero
+> 2.  **GPIO budget is exactly full (§12).** 11 signals, 11 pads, zero
 >     spare. The pin-level assignment lives in
 >     [`receiver-wiring.md`](receiver-wiring.md); adding any signal means
 >     giving one up, or moving to the Sense Plus.
-> 4.  **433 MHz duty-cycle limits (§20)** have not been checked against
+> 3.  **433 MHz duty-cycle limits (§20)** have not been checked against
 >     local regulations.
 
 ## 1. Project Overview
@@ -94,11 +91,12 @@ alternative that was also considered.
 Board-level standby is a few microamps — independently measured at
 roughly **2.4 µA in System OFF ("deep sleep") and ~5 µA in System ON
 ("light sleep")**, against Seeed's "<5 µA" headline. §3.1 lists the
-conditions required to actually reach those numbers. The figure
-applicable to this firmware is **~3.2 µA**: System ON with full RAM
-retention and the RTC running, which is what the Arduino core plus
-FreeRTOS give (`lessons-learned/power-budget-and-onboard-telemetry.md`
-§2).
+conditions required to actually reach those numbers. This firmware runs
+System ON with full RAM retention and the RTC going — what the Arduino
+core plus FreeRTOS give
+(`lessons-learned/power-budget-and-onboard-telemetry.md` §2) — for which
+the chip's own figure is **~3.2 µA**. The whole board in that state,
+powered the way this design powers it, **measures 4.55 µA** (§16.1).
 
 The Cortex-M4F, native USB, SPI, I²C, GPIO interrupts and RTC wakeup
 cover everything this design needs, with ample headroom for calibration
@@ -157,10 +155,12 @@ quoted above, on either variant:
 -   Ensure no external peripheral is back-powered or left driving a pin
     during sleep.
 
-The published 2.4 µA figure was taken with the board powered through the
-**BAT** pad; the 3V3 route is unvalidated (§16.1). The board's own 3.3 V
-LDO accounts for roughly 2.5 µA of the total and cannot be removed
-without modifying the board.
+The published 2.4 µA figure is System OFF through the **BAT** pad. This
+design powers the board at the **3V3 pin** instead (§16.1), which leaves
+the on-board LDO's input unpowered so that only leakage through it
+counts. Measured that way, with this firmware's System ON state and full
+RAM retention: **4.55 µA**, against 4.16 µA of datasheet parts
+(`lessons-learned/power-entry-into-the-xiao.md`).
 
 The internal DC-DC regulator (`NRF_POWER->DCDCEN`) is a separate
 question: it roughly halves *active* current, which matters for the
@@ -761,26 +761,42 @@ current meter, on battery, with USB disconnected — on USB the host's
 per-millisecond start-of-frame packets keep waking the CPU and the
 readings are meaningless.
 
-### 16.1 Power Entry Into the XIAO — Unresolved
+### 16.1 Power Entry Into the XIAO
 
-The wiring concept in §22 shows "3.3 V regulator → nRF52840" without
-specifying *which pin*. This matters and must be decided before
-assembly:
+The regulator's 3.3 V enters at the **3V3 pin**, back-feeding the
+on-board LDO's output. The **BAT pads stay unconnected.** Measurements
+in `lessons-learned/power-entry-into-the-xiao.md`.
 
--   **Via the BAT pad** — the on-board LDO produces the 3.3 V rail. This
-    is the path used for the published 2.4 µA measurement, and the
-    lowest-current option. **Hazard:** the BAT pad is wired to the
-    on-board BQ25101 Li-ion charger. Connecting non-rechargeable AA
-    cells (or a regulator output) here and then plugging in USB-C for
-    calibration will cause the charger to drive current into that node.
-    Given that USB-C is an explicit, routine part of this design (§14),
-    this interaction must be resolved rather than assumed benign.
--   **Via the 3V3 pin** — back-feeds the on-board LDO's output. Commonly
-    done, but it is not a specified operating mode, and reverse leakage
-    through the LDO is possible.
+Back-feeding costs nothing measurable — 4.55 µA idle at the 3V3 pin,
+against a ~5 µA published board figure for the same System ON state, and
+the nRF52840 plus the flash already account for 4.16 µA of it. Back-fed,
+the on-board LDO's input side is unpowered, so its quiescent current is
+out of the total and only leakage through it remains.
 
-Neither option is currently validated. This is an open hardware
-question, not a settled decision.
+**Why not the BAT pad**, which carries the published low-power figures
+and looks like the designed route:
+
+-   **The on-board BQ25101 Li-ion charger is wired to it.** Whenever
+    USB-C is connected, the charger drives current into whatever sits on
+    BAT. Against 3 × AA that means charging non-rechargeable cells,
+    which gas and leak; against a regulator output it pushes that node
+    toward 4.2 V, backwards into a pin built to be an output. USB-C is
+    routine in this design (§14), so this is every session, not an edge
+    case.
+-   **The on-board LDO cannot step 3.3 V up to 3.3 V.** Feeding the
+    regulator's output into BAT puts that LDO in dropout, so the rail
+    sags under load — reintroducing exactly the failure that rules out
+    the TLV62569 in §16.2, on the one rail the panel needs held (§11).
+
+Feeding the AA pack straight to BAT and letting the on-board LDO make
+the rail keeps the charger hazard, and adds a third fault: an LDO cannot
+boost, so the rail follows the pack down once it falls below 3.3 V.
+
+With USB-C connected the on-board LDO holds the rail at 3.32 V and the
+external regulator, held above its setpoint, stops switching. The pack
+supplies nothing while USB is connected, and an external source below
+3.32 V cannot drag the rail down — which is what makes this route safe
+alongside the routine USB-C workflow.
 
 ### 16.2 What the Regulator Has To Do
 
@@ -1371,7 +1387,7 @@ gotchas.
                     3 × AA
                        |
                 3.3 V regulator
-                       |
+                       |            into the XIAO's 3V3 pin (§16.1)
           +------------+------------+
           |            |            |
           v            v            v
@@ -1425,8 +1441,8 @@ buttons, everything it shows arrives over the air.
     regulator. Buck-boost is **mandatory** here because the panel cannot
     take a sagging rail; low quiescent current is merely desirable, so
     the **TPS63900** is preferred and the **TPS63802** is acceptable at
-    roughly 5 % of runtime (§16.5). Availability is unconfirmed and the
-    power-entry pin on the XIAO is still undecided (§16.1).
+    roughly 5 % of runtime (§16.5). Availability is unconfirmed. The
+    rail enters the XIAO at the 3V3 pin, not the BAT pad (§16.1).
 -   **Operating strategy:** Deep sleep for the majority of the time,
     with scheduled wakeup around synchronized transmitter slots.
     Shortening the RX window is the largest available saving (§18).

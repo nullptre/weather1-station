@@ -136,15 +136,25 @@ P-FET is cheaper and has lower leakage.
 ## Power
 
 ``` text
-3 x AA  ->  3.3 V buck-boost regulator  -+-> XIAO         (entry pin UNDECIDED, §16.1)
+3 x AA  ->  3.3 V buck-boost regulator  -+-> XIAO 3V3 pin (pad 12)
                                          +-> CC1101 VCC
                                          +-> P-FET source -> e-paper VCC
 ```
 
-All grounds are common. **How the 3.3 V rail enters the XIAO is not yet
-decided** — BAT pad versus 3V3 pin, and the BAT pad interacts with the
-on-board charger whenever USB-C is connected. Read §16.1 before wiring
-that connection.
+All grounds are common.
+
+**The rail enters the XIAO at the 3V3 pin, and the BAT pads stay
+unconnected.** BAT is wired to the on-board BQ25101 Li-ion charger,
+which drives current into that node whenever USB-C is plugged in — into
+non-rechargeable AA cells, or backwards into the regulator's output.
+USB-C is routine here (§14), so this is every session. §16.1 has the
+full reasoning.
+
+Back-feeding the 3V3 pin is safe alongside that USB-C workflow: with USB
+connected the XIAO's own LDO holds the rail at 3.32 V, the external
+regulator sits above its setpoint and stops switching, and the pack
+supplies nothing. Idle current measured this way is 4.55 µA
+(`lessons-learned/power-entry-into-the-xiao.md`).
 
 USB-C goes to the XIAO's own connector: firmware, serial logs,
 diagnostics and calibration (§14).
@@ -160,6 +170,9 @@ So a builder does not go looking for it:
   does that job independently (§12).
 - **No CC1101 power gate.** It sleeps on the `SPWD` strobe; there is no
   pad left, and the watchdog is the backstop (§12).
+- **Nothing on the BAT pads.** The pack feeds the regulator, and the
+  regulator feeds the 3V3 pin — see *Power* above for why BAT is unsafe
+  here.
 
 ## Gotchas
 
@@ -196,5 +209,6 @@ RST stays wired (§11).
 | Why the e-paper rail is switched | `hardware-architecture.md` §11 |
 | Why GDO2 is wired | `hardware-architecture.md` §6 |
 | Why there is no I²C bus | `hardware-architecture.md` §8 |
+| Why power enters at 3V3, not BAT | `hardware-architecture.md` §16.1 |
 | What the parts are | `devices.md` |
 | Panel handling rules that destroy hardware | `hardware-architecture.md` §11 |

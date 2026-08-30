@@ -136,9 +136,12 @@ Notes:
 - Feeding a regulated source into the **3V3 pin** does not change this:
   3V3 on the XIAO *is* the nRF52840's VDD pin, and 3.3 V vs the
   datasheet's 3 V condition is negligible at these currents.
-- Back-feeding 3V3 bypasses the on-board LDO's conversion loss but does
-  **not** disconnect it. Leakage back through it is unspecified; the
-  ~5 µA community board-level figure already includes whatever it is.
+- Back-feeding 3V3 bypasses the on-board LDO and leaves its input
+  unpowered, so the LDO's own quiescent current drops out of the total
+  and only leakage through it remains. Measured board idle that way is
+  **4.55 µA**, of which this row and the flash account for 4.16 µA —
+  leaving ~0.4 µA for that leakage and everything else on the board
+  ([`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md)).
 - The firmware is already in this mode. `delay()` on this core is
   `vTaskDelay()`, and with `configUSE_TICKLESS_IDLE=1` the idle task
   stops the tick, arms RTC1 COMPARE0 and executes WFE. Nothing to change.
@@ -545,13 +548,18 @@ Firmware-controllable items are settled; the hardware items are not.
 | MSM261D3526H1CPM mic, rail grounded (§4) | 0 | — |
 | Waveshare 4.2" e-paper module | **unknown**, gated off | [TBM] |
 | SHT45 / BMP390 idle (transmitters) | small, unconfirmed | [TBM] |
-| XIAO board leakage (back-fed 3V3) | included in ~5 µA | [COM] |
+| XIAO board leakage, back-fed 3V3 | ~0.4 µA | [MSR] |
 
 **A regulator of that class is ~10× everything else combined**, so with
 one fitted there is little value in measuring the rest precisely. With a
 nanoamp part the remaining rows *are* the idle budget — and once the
 e-paper module is switched off rather than trusted, what is left is
 essentially the MCU.
+
+The three XIAO rows are confirmed together: MCU, flash and board leakage
+measure **4.55 µA** back-fed at the 3V3 pin, against 4.16 µA predicted
+from the two datasheet figures
+([`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md)).
 
 ### Two parts that will not sleep on their own
 
@@ -581,6 +589,11 @@ essentially the MCU.
   per-millisecond start-of-frame packets keep waking the CPU, costing
   milliamps that swamp everything. The firmware prints a warning when it
   detects VBUS.
+- **A bench supply is not a regulator.** It can sink current where a
+  buck-boost cannot, so back-drive readings on a rail that something
+  else is also driving are an artifact of the instrument, not of the
+  board. [`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md)
+  has the numbers and the series-Schottky workaround.
 - **Average current is what drains the pack, not sleep current.** The
   ~10 µA goal is about the sleeping state, but a short expensive wake-up
   can dominate a long cheap sleep. `averageCurrentUa()` reports the
@@ -640,8 +653,10 @@ any framework upgrade.
 - [ ] Measure Waveshare BMP390 module standby. It is the largest item in
       the indoor transmitter's idle budget (hardware-architecture.md
       §16.4), and decides whether that unit needs a sensor power gate.
-- [ ] Measure awake and sleep current on battery with a real meter, and
-      record the figures here.
+- [ ] Measure awake and sleep current of the **assembled** receiver —
+      CC1101 and e-paper attached, on battery. The bare controller is
+      done: 4.55 µA idle, 1.3 mA active
+      ([`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md)).
 - [ ] Confirm DCC/DEC4 inductors on the XIAO schematic, then evaluate
       `DCDCEN` for the awake portion.
 - [ ] Compute the optimal sync interval once packet length and bitrate

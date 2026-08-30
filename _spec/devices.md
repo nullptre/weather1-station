@@ -48,8 +48,9 @@ Two identical transmitter units are used.
   - Logic voltage: 3.3 V
   - USB-C interface
   - PlatformIO board: `seeed-xiao-afruitnrf52-nrf52840-sense`
-  - Selected for low-power operation (~2.4 µA System OFF, achievable
-    only with the QSPI flash powered down — see hardware-architecture.md §3.1)
+  - Selected for low-power operation — 4.55 µA measured board idle in
+    this firmware's System ON state, achievable only with the QSPI flash
+    powered down (see hardware-architecture.md §3.1, §16.1)
   - Has a 32.768 kHz crystal (`USE_LFXO`), which the transmission
     scheduling depends on
   - GPIO is **not** tight here: 7 of 11 pads used, 4 spare
@@ -276,11 +277,12 @@ conversion loss on a ~10 µA load — on the order of 1 µA instead of 35.
 > 11 µA Iq) — it still solves the voltage-range problem, which is what
 > the receiver cannot do without.
 
-### Open item — power entry into the XIAO
+### Power entry into the XIAO
 
-How the regulated 3.3 V reaches the XIAO is **not yet decided**, and the
-choice interacts with the USB-C workflow. See hardware-architecture.md
-§16.1 before wiring anything.
+The regulated 3.3 V reaches the XIAO at its **3V3 pin**. The BAT pads
+stay unconnected — they are wired to the on-board Li-ion charger, which
+would drive current into the pack or the regulator output every time
+USB-C is plugged in. See hardware-architecture.md §16.1.
 
 ---
 

@@ -39,7 +39,9 @@ indoor unit rather than a fixed one.
 
 ## 1. Outdoor Transmitter Unit
 
-Two identical transmitter units are used.
+Two identical transmitter units are used. Pin-level wiring for every
+transmitter is in
+[`transmitter-wiring.md`](transmitter-wiring.md).
 
 ### Microcontroller
 
@@ -53,7 +55,7 @@ Two identical transmitter units are used.
     powered down (see hardware-architecture.md §3.1, §16.1)
   - Has a 32.768 kHz crystal (`USE_LFXO`), which the transmission
     scheduling depends on
-  - GPIO is **not** tight here: 7 of 11 pads used, 4 spare
+  - GPIO is **not** tight here: 9 of 11 pads used, 2 spare
     (hardware-architecture.md §19)
 
 ### Radio Module
@@ -72,12 +74,16 @@ Two identical transmitter units are used.
 
 ### Temperature and Humidity Sensor
 
-- **Adafruit STEMMA QT SHT45**
+- **Adafruit STEMMA QT SHT45** (PID 5665)
   - Sensor: Sensirion SHT45
   - Interface: I²C, address **0x44 (fixed, cannot be changed)**
-  - Supply: 1.08–3.6 V, idle ≈ 0.4 µW
+  - Supply: 1.08–3.6 V, sensor idle ≈ 0.4 µW
   - Measures temperature and relative humidity
   - STEMMA QT / Qwiic connector
+  - **The board draws ~190 µA, not 0.4 µW** — an AP2127K LDO and a
+    hard-wired power LED sit alongside the sensor, and neither is in the
+    Sensirion datasheet. Its rail is switched for that reason
+    (`lessons-learned/breakout-boards-are-not-their-chips.md`)
 
 **No pressure sensor in the outdoor units** — the barometer belongs to
 the indoor transmitter (section 2).
@@ -122,15 +128,16 @@ boot:
   - Interface: I²C, address **0x77** (0x76 selectable via a solder pad)
   - Onboard level translator, 3.3 V / 5 V compatible — operate at 3.3 V
   - Provides its own bus pull-up resistors
-  - Its ~2 µA standby is the **largest single item in this unit's idle
-    budget** and is unmeasured. If it measures badly, gate its rail from
-    one of the four spare pads rather than moving it off I²C.
+  - Its ~2 µA standby is a chip figure, unmeasured, and does not cover
+    that translator. It costs nothing anyway: the module sits behind the
+    switched sensor rail every transmitter carries
+    (hardware-architecture.md §8).
 - **3 × AAA primary lithium batteries** and a regulator, exactly as the
   outdoor units
 
 ### Planned Extensions
 
-This unit's I²C bus and four spare pads are the system's expansion path:
+This unit's I²C bus and two spare pads are the system's expansion path:
 
 - An **indoor SHT45** (0x44) for local temperature and humidity — no
   address conflict with the BMP390, no additional GPIO, no firmware
@@ -262,7 +269,7 @@ The TLV62569 is unsuitable on two independent grounds:
    not.** This is the more serious of the two faults, and it disqualifies
    the part for the receiver on its own.
 2. **Quiescent current 35 µA.** Against a receiver that idles at ~4.5 µA
-   and a transmitter that draws ~5.7 µA in total, the regulator becomes
+   and a transmitter that draws ~6.2 µA in total, the regulator becomes
    the largest consumer in either device by a wide margin.
 
 The TPS63900 fixes both: it holds 3.3 V across the entire 4.5 V → 3.0 V
@@ -298,6 +305,8 @@ USB-C is plugged in. See hardware-architecture.md §16.1.
 | Adafruit SHT45 (temperature/humidity) | 2 | Outdoor TX only |
 | Waveshare 4.2" e-Paper display Rev 2.2 | 1 | Receiver |
 | Load switch for the e-paper rail | 1 | Receiver |
+| Load switch for the sensor rail | 2 | Outdoor TX (1 each) |
+| Pack-voltage divider, 2 × 4.7 MΩ + 100 nF | 2 | Outdoor TX (1 each) |
 | TPS63900 3.3 V buck-boost regulator | 3 | All units |
 | AAA lithium primary battery | 6 | Outdoor TX (3 each) |
 | AA battery | 3 | Receiver |
@@ -310,6 +319,8 @@ USB-C is plugged in. See hardware-architecture.md §16.1.
 | CC1101 433 MHz module + antenna | 1 |
 | Waveshare BMP390 (pressure) | 1 |
 | TPS63900 3.3 V buck-boost regulator | 1 |
+| Load switch for the sensor rail | 1 |
+| Pack-voltage divider, 2 × 4.7 MΩ + 100 nF | 1 |
 | AAA lithium primary battery | 3 |
 
 ---
@@ -325,8 +336,15 @@ USB-C is plugged in. See hardware-architecture.md §16.1.
 - **The Waveshare e-paper module's true standby current is unmeasured.**
   This is the reason its rail is switched rather than trusted; the
   published < 0.017 mW covers the panel, not the carrier board.
-- **The Waveshare BMP390 module's ~2 µA standby is unmeasured**, and it
-  is the largest item in the indoor transmitter's idle budget.
+- **No module's standby current has been measured.** The Adafruit SHT45
+  breakout is understood from its schematic (~190 µA) and the Waveshare
+  BMP390's ~2 µA is a chip figure; both sit behind a switched rail so
+  that neither has to be trusted. The CC1101 boards and whichever
+  regulator breakout is sourced have not been checked for a power LED at
+  all (`lessons-learned/breakout-boards-are-not-their-chips.md`).
+- **No transmitter enclosure is specified.** An outdoor unit must expose
+  the SHT45 to moving air while keeping rain, direct sun and standing
+  condensation off it, and nothing in this project says how.
 - **Transmission slot spacing must be specified in tens of
   milliseconds**, not seconds. The receiver serves every transmitter
   from one RX window, so second-scale slots would cost it more than its

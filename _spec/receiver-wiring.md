@@ -8,8 +8,9 @@ The budget is exactly full — 11 signals into 11 pads, zero spare — so
 changing one line here means finding another to give up, or moving to the
 XIAO nRF52840 Sense Plus (§12).
 
-Transmitters are not covered here. They use roughly half the pads and
-have four to spare (§19).
+Transmitters are not covered here — see
+[`transmitter-wiring.md`](transmitter-wiring.md). They use seven of the
+eleven pads and have room to spare (§19).
 
 ## The XIAO's Pads
 

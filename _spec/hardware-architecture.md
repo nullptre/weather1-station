@@ -19,9 +19,15 @@
 > 2.  **GPIO budget is exactly full (§12).** 11 signals, 11 pads, zero
 >     spare. The pin-level assignment lives in
 >     [`receiver-wiring.md`](receiver-wiring.md); adding any signal means
->     giving one up, or moving to the Sense Plus.
+>     giving one up, or moving to the Sense Plus. The transmitters have
+>     room and their map is in
+>     [`transmitter-wiring.md`](transmitter-wiring.md).
 > 3.  **433 MHz duty-cycle limits (§20)** have not been checked against
 >     local regulations.
+> 4.  **Nothing yet tells one outdoor transmitter from the other (§20).**
+>     They are hardware-identical, so boot-time probing cannot assign
+>     device IDs or slots, and both must be fixed before either unit is
+>     flashed.
 
 ## 1. Project Overview
 
@@ -386,17 +392,34 @@ A transmitter uses far fewer pins than the receiver and has pads to
 spare, so pin count does not force a bus on it. I²C is chosen
 anyway because every additional sensor after the first is then free:
 two pins carry any number of devices, and the spare pads stay available
-for things that genuinely need a dedicated line — a power gate, an
-interrupt, a wake signal.
+for things that genuinely need a dedicated line — the rail switch below,
+an interrupt, a wake signal.
 
 **The bus itself costs nothing measurable.** Pull-up resistors only draw
 current while a line is actually held low, which happens for a few
 milliseconds per five-minute cycle; averaged out this is under 0.01 µA,
-against a transmitter idle budget of ~4.5 µA (§16.4). What does cost
-something is the sensor *module's* own standby current, and that is
-identical whichever bus it sits on. If a module measures badly on the
-bench, the fix is a power gate on one of the transmitter's spare pads —
-not a different bus.
+against a transmitter idle budget of ~5 µA (§16.4).
+
+### The Sensor Rail Is Switched
+
+What *does* cost something is the sensor **module's** standby current,
+and it is the dominant term rather than a rounding error. The Adafruit
+SHT45 breakout carries an LDO and a hard-wired power LED that together
+draw on the order of 190 µA — some 40× the whole transmitter idle budget
+— none of which appears in the Sensirion die's 0.4 µW
+(`lessons-learned/breakout-boards-are-not-their-chips.md`).
+
+So a transmitter spends one of its spare pads on a **P-FET high-side
+switch on the sensor module's supply**, defaulting to off through reset
+and boot exactly as the e-paper's does (§11). Powered for tens of
+milliseconds per cycle, any module's standby averages to nothing, which
+answers the BMP390's unmeasured ~2 µA (§10) on the same terms. The switch
+is fitted on every unit, not only the ones whose module is known to
+misbehave.
+
+This is a property of the carrier board, not of the bus: the same module
+would cost the same on any interface. I²C remains the right choice for
+the reasons above.
 
 ## 9. SHT45 (Outdoor Transmitters)
 
@@ -414,7 +437,13 @@ It communicates over I²C and requires:
 Key figures: address **0x44** (fixed), supply 1.08–3.6 V, idle
 consumption ≈ 0.4 µW.
 
-No dedicated GPIO is required beyond the I²C bus.
+**That last figure is the die's, and the Adafruit breakout it arrives on
+draws some 190 µA** — an LDO and a hard-wired power LED, neither of them
+in the Sensirion datasheet
+(`lessons-learned/breakout-boards-are-not-their-chips.md`). It is why the
+sensor rail is switched (§8).
+
+No dedicated GPIO is required beyond the I²C bus and that shared switch.
 
 An indoor SHT45 is the most likely first extension of the indoor
 transmitter (§19). It would share that unit's existing bus with the
@@ -444,9 +473,10 @@ mode. Neither applies indoors. The boot-probe design does not *prevent*
 fitting the module to an outdoor unit — it would work unchanged — but
 the reading would be worse.
 
-Its standby current (~2 µA, unmeasured) is the largest single item in an
-indoor transmitter's idle budget (§16.4). If it measures badly on the
-bench, gate its rail from one of that unit's spare pads (§8).
+Its standby current (~2 µA) is a figure for the chip, not for the board
+carrying that translator, and is unmeasured either way. It costs the
+indoor unit nothing regardless, because the module sits behind the same
+switched sensor rail every transmitter has (§8, §16.4).
 
 ## 11. Waveshare 4.2-inch E-Paper Display
 
@@ -962,21 +992,30 @@ idle between cycles
   nRF52840 System ON, full RAM retention        ~3.2 µA
   P25Q16H flash in deep power-down              ~1.0 µA
   CC1101 SLEEP state                            ~0.2 µA
-  SHT45 idle (0.4 µW)                           ~0.1 µA
+  sensor module, rail switched off (§8)              0
+  load-switch leakage                           ~0.1 µA   unmeasured
+  pack-voltage divider, 2 x 4.7 MΩ (§20)        ~0.5 µA
                                               ---------
-                                               ~4.5 µA
+                                               ~5.0 µA
 
-load on the 3.3 V rail                          ~5.7 µA   idle is ~80%
+load on the 3.3 V rail                          ~6.2 µA   idle is ~80%
 ```
+
+The sensor row is zero because the module's rail is switched, not
+because the sensor is cheap: the Adafruit SHT45 breakout draws ~190 µA
+powered, which is why the switch exists
+(`lessons-learned/breakout-boards-are-not-their-chips.md`). Powered for
+tens of milliseconds per cycle it adds ~6 µA·s to the active column
+above — inside the rounding.
 
 Against ~1200 mAh of AAA lithium primary capacity at a mid-pack 4.3 V:
 
 ``` text
 regulator     battery drain    runtime    idle+Iq share of drain
 -----------   -------------   ---------   ----------------------
-nanoamp Iq         5.1 µA      26.6 yr             79%
-11 µA Iq          16.1 µA       8.5 yr             93%
-35 µA Iq          40.1 µA       3.4 yr             97%
+nanoamp Iq         5.5 µA      24.9 yr             81%
+11 µA Iq          16.3 µA       8.4 yr             94%
+35 µA Iq          40.3 µA       3.4 yr             97%
 ```
 
 **On the transmitter the regulator is essentially the entire power
@@ -985,7 +1024,7 @@ combined and turns a pack that would otherwise outlive its own shelf
 life into a 3.4-year consumable. For scale, 1 %/yr self-discharge on
 that pack is only ~1.4 µA-equivalent, so with a nanoamp part the
 **cells' own chemistry, not the circuit, becomes the limit** — plan on a
-decade rather than the arithmetic's 26 years.
+decade rather than the arithmetic's 25 years.
 
 **Awake time is the other first-order variable.** At ~6 mA, every extra
 100 ms of wake time per cycle costs ~2 µA — nearly half the entire idle
@@ -993,28 +1032,19 @@ budget. A transmitter that cold-boots from System OFF and runs a full
 Arduino init every cycle can easily spend more energy awake than asleep.
 Keep the MCU in System ON with RTC wake, and keep the wake path short.
 
-**The indoor transmitter's idle is dominated by its sensor.** The
-Waveshare BMP390 module's ~2 µA standby is larger than everything on
-that board except the MCU itself:
+**The indoor transmitter's idle is the same as an outdoor unit's**, and
+for the same reason: its sensor sits behind the same switch. The
+Waveshare BMP390 module's ~2 µA standby would otherwise have been larger
+than everything on that board except the MCU, and it is unmeasured — a
+figure for the chip, on a board carrying a level translator (§10). Left
+ungated it would have cost the unit roughly a quarter of its runtime on
+an estimate nobody had checked.
 
-``` text
-idle   nRF52840 System ON, full RAM retention        ~3.2 µA
-       P25Q16H flash in deep power-down              ~1.0 µA
-       CC1101 SLEEP state                            ~0.2 µA
-       Waveshare BMP390 module standby                 ~2 µA   <-- largest
-                                                    ---------
-                                                     ~6.4 µA
-                                                    ---------
-load on the 3.3 V rail                               ~7.6 µA
-```
-
-That is ~33 % more than an outdoor unit, and takes the nanoamp-regulator
-runtime from ~27 years to ~20. Both are far beyond the cells' own shelf
-life, so it changes nothing practical — the indoor unit stays
-shelf-life-limited, not consumption-limited. It would only matter if the
-module measures much worse than 2 µA on the bench, and the answer then is
-to gate its rail from one of that unit's spare pads (§8, §10), not to
-move it off I²C.
+That is the general shape of the argument for the switch. It removes the
+one row in a transmitter's budget that is neither measured nor
+controllable, whatever module happens to be fitted, which is what lets
+§8's "fit any I²C sensor" claim stay true without re-doing this
+arithmetic each time.
 
 ### 16.5 Regulator Choice, Per Device
 
@@ -1080,9 +1110,9 @@ reason the regulator choice does (§16.5):
     smaller than the RX window (~107 µA) or the display refresh
     (~80 µA). Standby current is not what decides the receiver's battery
     life, and this section should not be treated as load-bearing for it.
--   **Transmitter** — ~12 µA is roughly **three times the transmitter's
-    entire 5.7 µA load** (§16.4). It would take pack drain from ~5 µA to
-    ~15 µA, moving the device back from shelf-life-limited to
+-   **Transmitter** — ~12 µA is roughly **twice the transmitter's entire
+    6.2 µA load** (§16.4). It would take pack drain from ~5 µA to
+    ~17 µA, moving the device back from shelf-life-limited to
     consumption-limited. Here the choice is decisive.
 
 Therefore the **Seeed Studio XIAO nRF52840 Sense is used in all three
@@ -1201,13 +1231,19 @@ and costs the receiver ~53 µA — more than its entire idle budget
 Three transmitters are specified. **Two are built** — the outdoor units.
 The third, indoor unit is a documented plan, not current hardware.
 
+The pin-level map, the connector-level wiring for every module and the
+assembly gotchas are in
+[`transmitter-wiring.md`](transmitter-wiring.md). This section explains
+what the device is and why.
+
 Every transmitter contains:
 
 -   Seeed Studio XIAO nRF52840 Sense.
 -   CC1101 radio.
 -   Battery power supply (3 × AAA lithium primary or NiMH per
     `devices.md`).
--   Zero or more I²C sensors, detected at boot (§8).
+-   Zero or more I²C sensors, detected at boot (§8), on a **switched
+    rail** (§8).
 
 Which sensor goes where:
 
@@ -1221,9 +1257,12 @@ Indoor        BMP390 (optional)   0x77      planned, not built
 
 **GPIO is not tight on a transmitter.** SCK/MISO/MOSI and SDA/SCL take
 five fixed pads, CC1101 CS and GDO0 take two free-choice pads, and four
-free-choice pads are left over. That headroom is what §8 and §10 spend
-if a sensor module turns out to need a power gate, and it is why sensors
-can be added without revisiting the pin assignment.
+free-choice pads are left over. Two are already spent, on the things a
+receiver has no pad for: the sensor rail switch §8 requires, and a
+divider that lets the unit report its own pack voltage (§20) — which
+`analogReadVDD()` cannot do, because it reads the regulated rail. Two
+remain, which is why sensors can still be added without revisiting the
+pin assignment.
 
 The transmitters operate periodically rather than continuously.
 
@@ -1296,7 +1335,7 @@ Consequences worth stating plainly:
     does not disturb the on-air schedule.
 -   It is the natural home for further sensors. An indoor SHT45 (§9) is
     the most likely: it shares the existing bus at no pin cost and needs
-    no firmware variant. Four spare pads remain beyond that.
+    no firmware variant. Two spare pads remain beyond that.
 -   Being indoors and close to the receiver, it should transmit at
     **reduced output power**. At +10 dBm a metre away, the signal
     reaches the receiver at roughly −5 to −15 dBm — near the top of the
@@ -1327,6 +1366,27 @@ changing either afterwards means reflashing every unit in the system:
 the **device ID reserved for the indoor transmitter** and its **slot in
 the schedule** (§19). Reserving both now costs nothing.
 
+### How a Transmitter Learns Which Unit It Is — Unresolved
+
+Sensors are discovered at boot (§8), but identity is not discoverable.
+The two outdoor units are the same board carrying the same SHT45 at the
+same address, so nothing on the bus distinguishes them — and each needs
+its own device ID and its own slot. Three ways to close it, in order of
+what they cost:
+
+-   **The nRF52840's factory `DEVICEID`**, looked up in a table compiled
+    into the shared image. No hardware, no standing current, nothing to
+    assemble wrong. The table must be edited if a board is replaced.
+-   **A strap pad to GND**, read once at boot with the internal pull-up
+    enabled and the pull-up then disabled, so nothing stands. Survives a
+    firmware reflash and identifies the *enclosure* rather than the
+    board. One pad is reserved for this in
+    [`transmitter-wiring.md`](transmitter-wiring.md).
+-   **A compile-time define per unit.** Cheapest to write and the one
+    that breaks §8's single-image property.
+
+Undecided. It blocks flashing either outdoor unit.
+
 A monotonically increasing sequence number is particularly useful
 because the receiver can detect:
 
@@ -1336,7 +1396,11 @@ because the receiver can detect:
 -   Communication reliability.
 
 Battery voltage/status should also be transmitted so the receiver can
-display or log remote battery condition.
+display or log remote battery condition. This needs the pack-voltage
+divider in [`transmitter-wiring.md`](transmitter-wiring.md): the board
+cannot do it unaided, because `analogReadVDD()` reads the *regulated*
+rail, which stays flat until the pack is nearly gone
+(`lessons-learned/power-budget-and-onboard-telemetry.md` §6).
 
 ### Regulatory — Not Yet Checked
 
@@ -1448,11 +1512,14 @@ buttons, everything it shows arrives over the air.
     Shortening the RX window is the largest available saving (§18).
 
 Each transmitter is the same controller and radio plus whatever I²C
-sensors are fitted, on 3 × AAA lithium primary. Its priorities are
+sensors are fitted, on 3 × AAA lithium primary, wired per
+[`transmitter-wiring.md`](transmitter-wiring.md). Its priorities are
 inverted: no display, so no rail-voltage constraint, and ~80 % of its
 energy goes to idle — which makes a **nanoamp-Iq regulator** and a short
-wake path the two decisions that matter (§16.4, §16.5). Unlike the
-receiver, it has spare pads.
+wake path the two decisions that matter (§16.4, §16.5). Having pads to
+spare, it also does two things the receiver cannot: it **switches its
+sensor module's rail** (§8), and it **measures its own pack voltage**
+(§20).
 
 **Built today: two outdoor transmitters and the receiver.** The indoor
 transmitter and its barometer are specified here but not implemented,

@@ -650,9 +650,17 @@ any framework upgrade.
       decision input.
 - [ ] Measure the chosen load switch's own leakage with the rail off —
       it is the only thing left between the panel and zero.
-- [ ] Measure Waveshare BMP390 module standby. It is the largest item in
-      the indoor transmitter's idle budget (hardware-architecture.md
-      §16.4), and decides whether that unit needs a sensor power gate.
+- [ ] Measure the **Adafruit SHT45 module's** standby current with its
+      rail up. Schematic arithmetic says ~130–190 µA, from an LDO and a
+      power LED
+      ([`breakout-boards-are-not-their-chips.md`](breakout-boards-are-not-their-chips.md)).
+      Rail gating is decided regardless; this confirms the size of what
+      the switch is removing.
+- [ ] Measure Waveshare BMP390 module standby, on the same terms, when
+      the indoor unit is built.
+- [ ] Check every other module for a power LED and an onboard regulator —
+      CC1101 boards and whichever regulator breakout is sourced. One LED
+      is 200× the radio's sleep current.
 - [ ] Measure awake and sleep current of the **assembled** receiver —
       CC1101 and e-paper attached, on battery. The bare controller is
       done: 4.55 µA idle, 1.3 mA active

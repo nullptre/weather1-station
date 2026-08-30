@@ -431,6 +431,13 @@ void loop() {
 
     delay(AWAKE_MS);
 
+    // Blink the rail voltage out on the LED. Debug builds only: an LED costs
+    // roughly a milliamp while lit, two orders of magnitude above the idle
+    // budget, so it is not something a battery build should spend current on.
+#if CFG_DEBUG
+    telemetryVisualizeLed();
+#endif
+
     setLed(false, false, false);
     flashSleep();
     Serial.printf("cycle %lu: LED off, flash in deep power-down, sleeping %lu ms\n",

@@ -142,6 +142,83 @@ void telemetryReport(uint32_t cycle) {
                   t, usbPowered() ? "yes" : "no");
 }
 
+// --- The rail voltage, blinked out on the LED --------------------------------
+//
+// Debug builds only. The LED costs far more current than anything else in this
+// module (see the note at the end of the file), so it is compiled out entirely
+// rather than merely left uncalled — at CFG_DEBUG=0 the constants, the helper
+// and the function below do not exist, and neither does the call in main.cpp.
+#if CFG_DEBUG
+
+// Band edges in millivolts, highest first. The blink count is the number of
+// bands at or below the one the reading falls into, so the top band gets the
+// full five and a reading under the last edge gets none.
+static const uint16_t VDD_BAND_MV[] = {3000, 2500, 2000, 1500, 1000};
+static const uint8_t  VDD_BAND_COUNT = sizeof(VDD_BAND_MV) / sizeof(VDD_BAND_MV[0]);
+
+// Slow enough to count by eye without dragging the cycle out. The gap before
+// the blue terminator is longer than the gap between red blinks so the two
+// parts of the sequence do not run together.
+static const uint32_t BLINK_ON_MS   = 120;
+static const uint32_t BLINK_OFF_MS  = 200;
+static const uint32_t BLINK_GAP_MS  = 500;
+static const uint32_t BLINK_BLUE_MS = 350;
+
+// The three channels share a common anode on 3V3, so a pin pulled LOW lights
+// its channel. digitalWrite() rather than analogWrite() for the same reason as
+// in main.cpp: analogWrite() leaves the PWM peripheral running, which holds the
+// 16 MHz clock on and would stop the chip ever reaching a low-power state.
+static void ledChannel(uint32_t pin, bool on) {
+    digitalWrite(pin, on ? LOW : HIGH);
+}
+
+// The LED pins are already outputs by the time anything calls this: the board's
+// initVariant() configures all three before setup() runs, and setup() sets them
+// again explicitly.
+void telemetryVisualizeLed() {
+    const uint16_t mv = readVddMillivolts();
+
+    uint8_t blinks = 0;
+    for (uint8_t i = 0; i < VDD_BAND_COUNT; i++) {
+        if (mv > VDD_BAND_MV[i]) {
+            blinks = VDD_BAND_COUNT - i;
+            break;
+        }
+    }
+
+    Serial.printf("VDD %u mV -> %u red blink%s\n",
+                  mv, blinks, blinks == 1 ? "" : "s");
+
+    // Start from dark. Callers light the LED for their own reasons — a red
+    // blink over a lit green channel reads as yellow and miscounts.
+    ledChannel(LED_RED,   false);
+    ledChannel(LED_GREEN, false);
+    ledChannel(LED_BLUE,  false);
+
+    for (uint8_t i = 0; i < blinks; i++) {
+        ledChannel(LED_RED, true);
+        delay(BLINK_ON_MS);
+        ledChannel(LED_RED, false);
+        delay(BLINK_OFF_MS);
+    }
+
+    delay(BLINK_GAP_MS);
+    ledChannel(LED_BLUE, true);
+    delay(BLINK_BLUE_MS);
+    ledChannel(LED_BLUE, false);
+}
+
+#endif  // CFG_DEBUG
+
+// In practice only the top two bands are reachable. The rail is regulated, so
+// a healthy board reads ~3300 mV and blinks five; anything the buck can still
+// hold up stays above 2.5 V. Below ~1.7 V the nRF52840's own brownout detector
+// resets the chip, so the one- and two-blink cases cannot be observed on this
+// hardware at all — they are there to make the scale complete rather than
+// because the board can show them. The interesting reading is four blinks: the
+// regulator has started to lose the rail, which is the end-of-life signal
+// described at readVddMillivolts().
+
 // Cost against the ~10 uA idle target: nothing that matters. One VDD reading is
 // a 16x burst at ~1.2 mA lasting well under 100 us, one temperature reading is
 // ~36 us at a similar current, and both peripherals are disabled again before
@@ -151,6 +228,20 @@ void telemetryReport(uint32_t cycle) {
 // continuously; the core's analogRead path disables it every time
 // (wiring_analog_nRF52.c:226), so that only happens if someone drives
 // NRF_SAADC directly.
+//
+// telemetryVisualizeLed() is the exception, and by a wide margin, which is why
+// it is the one thing here behind #if CFG_DEBUG. A full five-blink sequence
+// lights the LED for 950 ms; on an 11 s cycle that is ~9 % duty, and an LED on
+// this board draws on the order of a milliamp, so it averages somewhere around
+// 100 uA — ten times the whole idle budget, and four orders of magnitude more
+// than the readings it is displaying. (The per-LED current is a guess from the
+// board's series resistors, not a measurement — it does not need to be better
+// than that to make the point.)
+//
+// Note that CFG_DEBUG=1 is currently set for every build in platformio.ini, so
+// this is compiled in today. A measurement run needs that flag turned off, and
+// turning it off also stops the core opening the USB serial port — which is
+// what you want anyway, since the numbers only mean anything off USB.
 //
 // One further metric deliberately not implemented here: POWER->POFCON, the
 // power-fail comparator, which raises an interrupt when the supply falls

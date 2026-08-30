@@ -475,6 +475,13 @@ on the unused BAT charger node and costs ~2 µA standing when enabled,
 which is why `initVariant()` leaves `VBAT_ENABLE` HIGH [SRC:
 `variant.cpp:60`]. Not useful to us.)
 
+**The receiver deliberately does not fit one.** Its GPIO budget has no
+pad to spare (`../hardware-architecture.md` §12), and a standalone
+battery-monitor-and-alarm device clipped to the pack does the same job
+independently of the firmware. So `analogReadVDD()` is all the receiver
+knows about its own supply, and it is an end-of-life detector — treat it
+as one.
+
 Exception: the NiMH / 100 %-duty case in §1, where the rail does track
 the battery.
 
@@ -536,24 +543,34 @@ Firmware-controllable items are settled; the hardware items are not.
 | CC1101, power-down (`SPWD` strobe) | ~0.2 µA | [DS] |
 | LSM6DS3TR-C IMU, rail grounded (§4) | 0 | — |
 | MSM261D3526H1CPM mic, rail grounded (§4) | 0 | — |
-| Waveshare 4.2" e-paper module | **unknown** | [TBM] |
-| SHT45 / BMP390 idle | small, unconfirmed | [TBM] |
+| Waveshare 4.2" e-paper module | **unknown**, gated off | [TBM] |
+| SHT45 / BMP390 idle (transmitters) | small, unconfirmed | [TBM] |
 | XIAO board leakage (back-fed 3V3) | included in ~5 µA | [COM] |
 
 **A regulator of that class is ~10× everything else combined**, so with
 one fitted there is little value in measuring the rest precisely. With a
-nanoamp part the remaining rows *are* the idle budget, and the e-paper
-module below becomes the largest unknown in it.
+nanoamp part the remaining rows *are* the idle budget — and once the
+e-paper module is switched off rather than trusted, what is left is
+essentially the MCU.
 
-### Two remaining firmware/hardware risks
+### Two parts that will not sleep on their own
 
 1. **The e-paper module.** The panel holds its image at zero power, but
    the Waveshare carrier board is the usual offender — controller deep
    sleep plus level shifters and boost circuitry, often tens of µA with
-   no power gating. Budget for switching its rail with a load switch or
-   FET. Likely the second-largest consumer after the regulator. [TBM]
-2. **The CC1101 needs an explicit `SPWD` strobe.** ~0.2 µA in power-down;
-   left idle after RX it is milliamps. It will not sleep on its own.
+   no power gating, and not covered by the panel's own standby figure.
+   [TBM] The architecture answers this with a **GPIO-driven load switch
+   on the module's rail** (`../hardware-architecture.md` §11), which
+   deletes the row from the budget instead of measuring it. Two details
+   decide whether such a switch achieves anything: it must default to
+   *off* through reset and boot, since GPIOs reset floating; and the SPI
+   and control lines must be driven low while the rail is off, or the
+   module back-powers itself through its input protection diodes.
+2. **The CC1101 needs an explicit `SPWD` strobe.** ~0.2 µA in
+   power-down; left idle after RX it is milliamps. It has no load switch
+   — the receiver's GPIO budget ran out (`../hardware-architecture.md`
+   §12) — so sleeping it is a firmware guarantee with the watchdog as
+   the only backstop.
 
 ---
 
@@ -614,7 +631,15 @@ any framework upgrade.
 - [ ] Source a buck-boost regulator. Mandatory for the receiver on
       voltage range alone; for the transmitters the choice sets ~80 % of
       the budget (hardware-architecture.md §16.5).
-- [ ] Measure e-paper module idle current; decide on rail gating.
+- [ ] Measure e-paper module idle current with its rail on, to learn what
+      the load switch is worth. Rail gating itself is decided
+      (hardware-architecture.md §11); this is confirmation, not a
+      decision input.
+- [ ] Measure the chosen load switch's own leakage with the rail off —
+      it is the only thing left between the panel and zero.
+- [ ] Measure Waveshare BMP390 module standby. It is the largest item in
+      the indoor transmitter's idle budget (hardware-architecture.md
+      §16.4), and decides whether that unit needs a sensor power gate.
 - [ ] Measure awake and sleep current on battery with a real meter, and
       record the figures here.
 - [ ] Confirm DCC/DEC4 inductors on the XIAO schematic, then evaluate

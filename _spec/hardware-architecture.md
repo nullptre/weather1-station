@@ -4,6 +4,12 @@
 > carries three manufacturer handling rules, two of which destroy the
 > panel permanently if broken.
 >
+> **What is being built:** two outdoor transmitters and the receiver.
+> The indoor transmitter that carries the barometer (§19) is specified
+> here and **not implemented** — so the system has no pressure reading
+> until it exists. Its device ID and transmission slot are reserved now
+> because changing them later means reflashing every unit (§20).
+>
 > **Open items — do not treat these as decided:**
 >
 > 1.  **Regulator (§16.2, §16.5).** The TPS63900 is a datasheet-based
@@ -14,7 +20,9 @@
 >     undecided, and the BAT pad interacts with the on-board Li-ion
 >     charger when USB-C is connected — which this design does routinely.
 > 3.  **GPIO budget is exactly full (§12).** 11 signals, 11 pads, zero
->     spare. Freeze the assignment before assembly.
+>     spare. The pin-level assignment lives in
+>     [`receiver-wiring.md`](receiver-wiring.md); adding any signal means
+>     giving one up, or moving to the Sense Plus.
 > 4.  **433 MHz duty-cycle limits (§20)** have not been checked against
 >     local regulations.
 
@@ -24,6 +32,8 @@ The weather station consists of:
 
 -   Two outdoor transmitter devices.
 -   One indoor receiver/display device.
+-   One indoor transmitter carrying the barometer — **planned, not
+    built** (§19).
 -   Sub-GHz CC1101 radios for communication between transmitters and
     receiver.
 -   Environmental sensors for temperature, humidity, and atmospheric
@@ -33,6 +43,11 @@ The weather station consists of:
 -   USB-C as the primary maintenance, debugging, and calibration
     interface.
 
+**All sensing happens at the transmitters.** The receiver is a pure
+radio-and-display node and carries no sensor of its own. Until the
+indoor transmitter is built, the system measures temperature and
+humidity only — **there is no pressure reading**.
+
 A major design objective is **low power consumption**. Both transmitters
 and the receiver spend most of their time asleep. The devices wake only
 when measurements, radio transmission/reception, or display processing
@@ -40,23 +55,26 @@ are required.
 
 ## 2. System Architecture
 
-The system consists of two outdoor transmitters communicating with one
-indoor receiver using CC1101 sub-GHz radios.
+The system consists of transmitters communicating with one indoor
+receiver using CC1101 sub-GHz radios.
 
 ``` text
 Outdoor Transmitter 1 ---- CC1101 ----+
-                                      |
+  - SHT45 (temp/humidity)             |
                                       +---- Indoor Receiver
-                                      |       - XIAO nRF52840 Sense
-                                      |       - CC1101
-                                      |       - BMP390 (pressure only)
+Outdoor Transmitter 2 ---- CC1101 ----+       - XIAO nRF52840 Sense
+  - SHT45 (temp/humidity)             |       - CC1101
                                       |       - Waveshare 4.2" e-paper
-                                      |       - USB-C
-                                      |
-Outdoor Transmitter 2 ---- CC1101 ----+
+Indoor Transmitter    ---- CC1101 ----+       - USB-C
+  - BMP390 (pressure)                         no sensors
+  PLANNED, NOT BUILT (§19)
 ```
 
-The two transmitters periodically send measurements to the receiver.
+The transmitters periodically send measurements to the receiver.
+
+Two outdoor transmitters are built. The indoor transmitter is a
+documented plan: the receiver enables it with a compile-time switch and
+carries no runtime logic for its absence (§19).
 
 The receiver does not need to listen continuously. Transmission times
 should be synchronized sufficiently well that the receiver can wake
@@ -96,8 +114,9 @@ differences that matter here are:
     budget in §12 is unaffected.
 -   **No I²C address conflict.** The Sense's LSM6DS3TR-C IMU sits on
     `Wire1` — internal pins P0.07 (SDA) and P0.27 (SCL) — which is a
-    *separate* bus from the external `Wire` on D4/D5. It cannot collide
-    with the SHT45 or BMP390.
+    *separate* bus from the external `Wire` on D4/D5. On a transmitter it
+    cannot collide with the SHT45 or BMP390; the receiver has no external
+    I²C bus at all (§12).
 -   **Two extra parts must be explicitly powered down for low standby:**
     the LSM6DS3TR-C IMU and the PDM microphone. Both sit behind
     firmware-controlled power pins:
@@ -154,9 +173,10 @@ setting the bit without them makes the supply unstable.
 The receiver consists of:
 
 -   Seeed Studio XIAO nRF52840 Sense.
--   CC1101 radio module (433 MHz).
--   Waveshare 4.2-inch e-paper display.
--   Waveshare BMP390 pressure sensor module.
+-   CC1101 radio module (433 MHz), with **both GDO0 and GDO2** wired
+    (§6).
+-   Waveshare 4.2-inch e-paper display on a **switched 3.3 V rail**
+    (§11).
 -   3 × AA battery supply.
 -   Appropriate 3.3 V power regulation (see §16 — this is currently an
     open item, not a solved one).
@@ -165,10 +185,13 @@ The receiver consists of:
 
 There are **no dedicated user-interface buttons** in the current design.
 
-The receiver has **no local temperature or humidity sensor** in the
-current design. Pressure is measured at the receiver because it is a
-whole-locality quantity; temperature and humidity are measured at the
-two outdoor sites, where they actually differ.
+**The receiver carries no sensor.** Every measurement arrives over the
+radio link. Temperature and humidity differ between the two outdoor
+sites and are measured there; pressure is a whole-locality quantity and
+is measured once, at the indoor transmitter (§10, §19).
+
+Keeping the receiver sensor-free is what frees the two pads that now
+carry the e-paper rail switch and the CC1101 GDO2 line (§12).
 
 ## 5. SPI Bus
 
@@ -222,6 +245,7 @@ MOSI     ---->  SPI MOSI
 MISO     ---->  SPI MISO
 CS       ---->  dedicated GPIO
 GDO0     ---->  dedicated GPIO
+GDO2     ---->  dedicated GPIO
 ```
 
 The exact final GPIO assignment should be documented separately once
@@ -243,17 +267,37 @@ SLEEP -> RX/TX        ~240 µs
 The 200 nA sleep figure is low enough that not being able to power-gate
 the radio (§12) is not a practical concern.
 
-### GDO0
+### GDO0 and GDO2
 
-The GDO0 line should be retained.
+The CC1101 exposes three general digital outputs. GDO1 is unusable here
+— it is multiplexed onto the SPI MISO pin. GDO0 and GDO2 are both wired
+to dedicated GPIOs on the receiver, each configured through its `IOCFGx`
+register to report a different event.
 
-It can provide an interrupt to the controller when a packet/event
-occurs. Earlier designs considered sacrificing GDO0 because of GPIO
-shortages, but removal of the physical buttons means this is no longer
-necessary.
+**GDO0 — packet events.** Asserted on sync word / packet received. This
+gives the radio interface a conventional interrupt-driven architecture:
+the chip raises the line, the MCU wakes, nothing polls over SPI.
 
-This gives the radio interface a conventional interrupt-driven
-architecture.
+**GDO2 — carrier sense.** Asserted whenever there is energy on the
+channel, whether or not a valid packet follows. This is what lets the
+receiver tell two very different silences apart:
+
+-   **Carrier heard, no valid packet** — two transmitters overlapped and
+    garbled each other. The schedule is intact; ignore it and wait for
+    the next cycle.
+-   **No carrier at all** — the transmitter has drifted outside the
+    guard window, run flat, or gone out of range. This is a genuine sync
+    loss and warrants acquisition mode.
+
+With GDO0 alone the two are indistinguishable — both are simply "no
+packet" — so a one-off collision can push the receiver into a full
+acquisition window, which costs about as much energy as seven hours of
+normal running (§16.3, §18). Collision probability rises with the number
+of transmitters, so GDO2 is wired from the start rather than retrofitted
+when the indoor transmitter arrives.
+
+Both lines cost one GPIO each and nothing else: no components, no
+standing current.
 
 ## 7. Receiver Radio Scheduling
 
@@ -277,9 +321,9 @@ Wake CC1101
       |
 Enter RX mode
       |
-Receive transmitter packet
+Receive one packet per transmitter, in slot order
       |
-Process measurement
+Process measurements
       |
 Update display if necessary
       |
@@ -301,49 +345,64 @@ consumption.
 
 ## 8. I²C Environmental Sensors
 
-The receiver has **one** local environmental sensor: the Waveshare
-BMP390 (atmospheric pressure). It communicates over I²C:
+**All environmental sensors live on a transmitter's I²C bus.** The
+receiver has no external I²C bus and no sensor of any kind (§4, §12).
 
 ``` text
-nRF52840 SDA ---- BMP390
-nRF52840 SCL ---- BMP390
+transmitter nRF52840 SDA (D4) ----+---- SHT45   0x44   outdoor units
+                                  |
+transmitter nRF52840 SCL (D5) ----+---- BMP390  0x77   indoor unit
 ```
-
-The receiver has **no local temperature or humidity sensor** in the
-current design — temperature and humidity come from the two outdoor
-transmitters over the radio link.
 
 I²C addresses in the system:
 
--   **Waveshare BMP390: 0x77** by default (changeable via a solder pad
-    to 0x76) — receiver.
--   **SHT45: 0x44** — fixed, cannot be changed — transmitters only.
+-   **SHT45: 0x44** — fixed, cannot be changed.
+-   **Waveshare BMP390: 0x77** by default, changeable to 0x76 via a
+    solder pad.
+
+They cannot collide, so any combination of the two can share one bus.
+Modules are operated at **3.3 V** so the bus stays compatible with the
+nRF52840, and both provide their own pull-ups.
 
 The Sense variant's on-board IMU sits on a separate internal I²C bus
 (`Wire1`, pins P0.07/P0.27) and cannot conflict with anything on the
 external bus (see §3.1).
 
-The module should be operated at **3.3 V** so that the I²C bus remains
-compatible with the nRF52840.
+### Sensors Are Detected, Not Configured
 
-### Headroom for a Future Receiver-Side SHT45
+A transmitter probes its I²C bus once at boot and reports whatever
+responds. Which sensors are fitted is a property of the assembled unit,
+not of the firmware image, so **one transmitter build serves every
+unit**: outdoor units answer at 0x44, an indoor unit at 0x77, and a unit
+carrying both reports both.
 
-The I²C bus still costs two GPIOs even with a single device on it, so
-adding a receiver-side SHT45 later would consume **no additional GPIO**
-and cause no address collision (0x44 vs 0x77). This is the cheapest
-possible expansion path and is the reason the I²C bus is retained rather
-than moving the BMP390 to SPI.
+This is why the barometer is an *optional* part rather than a fixed one
+(§10), and it is what makes §19's future expansion cheap — fitting
+another I²C sensor needs no firmware variant and no new pin.
 
-> Note: if GPIO pressure ever becomes acute, the BMP390 also supports
-> SPI. Moving it to the existing SPI bus would need one CS pin while
-> freeing SDA and SCL — a **net gain of one GPIO**. Doing so would
-> forfeit the expansion path described above.
+### Why I²C Rather Than the Transmitter's Free Pins
 
-## 9. SHT45 (Transmitters)
+A transmitter uses far fewer pins than the receiver and has pads to
+spare, so pin count does not force a bus on it. I²C is chosen
+anyway because every additional sensor after the first is then free:
+two pins carry any number of devices, and the spare pads stay available
+for things that genuinely need a dedicated line — a power gate, an
+interrupt, a wake signal.
+
+**The bus itself costs nothing measurable.** Pull-up resistors only draw
+current while a line is actually held low, which happens for a few
+milliseconds per five-minute cycle; averaged out this is under 0.01 µA,
+against a transmitter idle budget of ~4.5 µA (§16.4). What does cost
+something is the sensor *module's* own standby current, and that is
+identical whichever bus it sits on. If a module measures badly on the
+bench, the fix is a power gate on one of the transmitter's spare pads —
+not a different bus.
+
+## 9. SHT45 (Outdoor Transmitters)
 
 The SHT45 provides temperature and relative humidity at each of the two
-outdoor transmitter sites. It is **not** fitted in the receiver in the
-current design.
+outdoor transmitter sites — the only places in the system where those
+quantities actually differ.
 
 It communicates over I²C and requires:
 
@@ -357,21 +416,37 @@ consumption ≈ 0.4 µW.
 
 No dedicated GPIO is required beyond the I²C bus.
 
+An indoor SHT45 is the most likely first extension of the indoor
+transmitter (§19). It would share that unit's existing bus with the
+BMP390 at no additional pin cost, and needs no firmware variant, because
+sensors are detected at boot (§8).
+
 ## 10. Waveshare BMP390
 
-The receiver uses a **Waveshare BMP390 module** for atmospheric pressure
-measurement.
+A **Waveshare BMP390 module** measures atmospheric pressure. It is an
+**optional** part of the indoor transmitter (§19), not part of the
+receiver: pressure is a whole-locality quantity, so one sensor serves
+the whole system, and the natural place for it is the unit that is
+already indoors.
 
-It is connected to the receiver device rather than the outdoor
-transmitters.
+*Optional* here means fitted or not fitted per unit, resolved at boot by
+probing the bus (§8). No firmware change is needed to add or remove it.
 
-For this project it should be operated in I²C mode (the module's
-default), at address 0x77. It is currently the only device on the
-receiver's I²C bus.
-
-The module carries an onboard level translator and is 3.3 V / 5 V
+Operate it in I²C mode (the module's default) at address 0x77. The
+module carries an onboard level translator and is 3.3 V / 5 V
 compatible; operate it at 3.3 V. It provides its own bus pull-up
 resistors, so no external pull-ups are needed.
+
+**Indoors is the right place for it.** An outdoor enclosure must be
+vented for a barometer to read at all, and a vented box in wind reads
+low from dynamic pressure; condensation on the port is a further failure
+mode. Neither applies indoors. The boot-probe design does not *prevent*
+fitting the module to an outdoor unit — it would work unchanged — but
+the reading would be worse.
+
+Its standby current (~2 µA, unmeasured) is the largest single item in an
+indoor transmitter's idle budget (§16.4). If it measures badly on the
+bench, gate its rail from one of that unit's spare pads (§8).
 
 ## 11. Waveshare 4.2-inch E-Paper Display
 
@@ -436,10 +511,13 @@ Violating them causes **permanent, unrepairable** panel damage:
     refresh.** Leaving it powered and awake holds the panel at high
     voltage and will damage the diaphragm. The firmware must issue the
     deep-sleep command at the end of every update, without exception.
+    The switched rail below is a second line of defence, not a
+    replacement for it.
 -   **Minimum interval between refreshes is 180 s.** This directly
-    constrains the receive schedule: with two transmitters reporting
-    every 5 minutes, the receiver must **coalesce both readings into a
-    single refresh**, not refresh once per received packet.
+    constrains the receive schedule: with every transmitter reporting
+    every 5 minutes, the receiver must **coalesce a whole cycle's
+    readings into a single refresh**, not refresh once per received
+    packet. This holds for two transmitters and for three.
 -   **The panel must be refreshed at least once every 24 hours.** The
     firmware needs a forced-refresh watchdog so a static scene cannot
     suppress updates indefinitely.
@@ -455,10 +533,60 @@ and later include a level-shifting circuit and tolerate 3.3 V or 5 V
 logic. This is the component with the least tolerance for a sagging
 supply rail, and it is the binding constraint in §16.
 
+### Switched Rail
+
+The module's 3.3 V supply runs through a **load switch driven by a
+GPIO** (§12). Two reasons, in order of weight:
+
+**The module's standby current is unknown and potentially large.** The
+< 0.017 mW quoted above is the *panel's* figure. The Waveshare carrier
+board around it — controller, level shifters, boost circuitry — is not
+covered by that number, and boards of this class commonly draw tens of
+microamps with no means of shutting them down
+(`lessons-learned/power-budget-and-onboard-telemetry.md` §7). Against a
+receiver that idles at ~4.5 µA (§16.3), that would be the largest
+consumer in the device. Switching the rail makes the question moot
+instead of answering it.
+
+**It is a hardware backstop for the sleep rule.** The first mandatory
+rule above destroys the panel permanently if the firmware ever fails to
+issue the deep-sleep command. A switched rail turns that guarantee from
+firmware-only into hardware.
+
+Requirements on the switch:
+
+-   **Default off.** GPIOs reset to a floating, undriven state, so the
+    switch has to read that as *off*: a gate pull-up on a discrete
+    P-channel high-side FET, or a pull-down on an enable-high load-switch
+    IC. The panel is then unpowered through reset, brownout and the whole
+    of boot, and only firmware powers it deliberately. The P-FET
+    arrangement is the simpler and lower-leakage of the two, and makes
+    the control line active-low.
+-   **Park every line into the panel low while the rail is off**, or it
+    back-powers itself through its input protection diodes and the switch
+    saves nothing. This is the usual reason a load switch turns out to
+    have achieved nothing. CS, DC and RST are dedicated lines and can
+    simply be driven low. **SCK and MOSI cannot**: they are shared with
+    the CC1101 and must toggle whenever the radio is used. For those,
+    park them low whenever the SPI bus is idle, and fit ~1 kΩ series
+    resistors in the panel's CLK and DIN branches to limit what the clamp
+    diodes can inject during radio traffic. The bus is slow and short, so
+    the resistors cost nothing electrically. How much charge still gets
+    through is a bench measurement, not a calculation.
+
+Cold-starting the panel on every refresh costs no extra firmware: waking
+from panel sleep already requires a full re-initialisation, which is why
+RST stays wired.
+
 ## 12. GPIO Budget
 
 The XIAO nRF52840 has relatively few exposed GPIOs, so GPIO allocation
-is an important design constraint.
+is an important design constraint. It binds on the **receiver only** — a
+transmitter uses roughly half the pads and has spares (§19).
+
+This section explains why the budget works out. The pad-by-pad
+assignment, and the connector-level wiring for every module, are in
+[`receiver-wiring.md`](receiver-wiring.md).
 
 The receiver requires:
 
@@ -469,10 +597,10 @@ The receiver requires:
 -   E-paper DC.
 -   E-paper RST.
 -   E-paper BUSY.
+-   E-paper rail switch (§11).
 -   CC1101 CS.
 -   CC1101 GDO0.
--   I²C SDA.
--   I²C SCL.
+-   CC1101 GDO2.
 
 That is 11 signals against exactly 11 available pads. The budget
 balances, with **zero spare pins**. Concretely:
@@ -484,8 +612,8 @@ D0    P0.02      GPIO/analog         (free choice)
 D1    P0.03      GPIO/analog         (free choice)
 D2    P0.28      GPIO/analog         (free choice)
 D3    P0.29      GPIO/analog         (free choice)
-D4    P0.04      I2C SDA             BMP390
-D5    P0.05      I2C SCL             BMP390
+D4    P0.04      I2C SDA (no bus)    (free choice)
+D5    P0.05      I2C SCL (no bus)    (free choice)
 D6    P1.11      UART TX             (free choice)
 D7    P1.12      UART RX             (free choice)
 D8    P1.13      SPI SCK             CC1101 + e-paper
@@ -493,24 +621,45 @@ D9    P1.14      SPI MISO            CC1101
 D10   P1.15      SPI MOSI            CC1101 + e-paper
 ```
 
-D8/D9/D10 and D4/D5 are fixed by the peripheral hardware, leaving
-D0, D1, D2, D3, D6, D7 — six pads — for the six remaining control
-signals (e-paper CS, DC, RST, BUSY; CC1101 CS, GDO0). It fits exactly.
+Only D8/D9/D10 are fixed by peripheral hardware. The receiver has no
+I²C bus, so D4/D5 are ordinary GPIO here — leaving **eight free-choice
+pads for the eight remaining signals**: e-paper CS, DC, RST, BUSY and
+rail switch; CC1101 CS, GDO0 and GDO2. It fits exactly.
 
-Using D6/D7 as plain GPIO is safe here: the serial console runs over
-native USB CDC, not hardware UART1, so nothing else needs those pins.
+Using D4--D7 as plain GPIO is safe: D4/D5 carry no bus in this device,
+and the serial console runs over native USB CDC rather than hardware
+UART1, so nothing else needs D6/D7.
+
+One note for whoever freezes the assignment: the pad chosen for the
+e-paper rail switch stays floating through reset and boot, so the
+switch's default-off pull resistor is what holds the panel unpowered
+during that window (§11). Every pad above satisfies this — nRF52840
+GPIOs all reset to input with the buffer disconnected — so it constrains
+nothing, but it must not be forgotten when the schematic is drawn.
 
 **Consequences of having no spare pins:**
 
--   There is no pin available to **power-gate** the e-paper module or
-    the CC1101. Both must be shut down via their own sleep commands
-    instead. This is acceptable — CC1101 sleep is 0.2 µA and e-paper
-    standby ≈ 5 µA — but it removes a fallback if either part turns out
-    to leak more than specified on the bench.
--   There is no pin for an external status LED, spare button, or
-    debug strobe.
--   Battery voltage sensing does **not** consume a pad: it is on the
-    internal P0.31 (`PIN_VBAT`) with enable on P0.14.
+-   There is no pin left to **power-gate the CC1101**. It must be shut
+    down with its own `SPWD` strobe, which is a firmware responsibility
+    rather than a hardware guarantee. Acceptable: its sleep current is
+    0.2 µA, and the failure mode — a hung MCU leaving the radio in RX at
+    ~15 mA, flattening the pack in about a week — is covered well enough
+    by the watchdog. The e-paper module, whose standby is both larger
+    and unmeasured, gets the switch instead (§11).
+-   There is no pin for an external status LED or a button. The display
+    itself reports device state, and USB-C is the maintenance interface
+    (§13, §14).
+-   There is no pin for a **pack-voltage divider**, so the receiver
+    cannot gauge its own battery: `analogReadVDD()` reads the *regulated*
+    3V3 rail, which stays flat until the pack is nearly gone
+    (`lessons-learned/power-budget-and-onboard-telemetry.md` §6). This is
+    deliberate. A standalone battery-monitor-and-alarm device clipped to
+    the pack does the same job independently of the firmware, for less
+    than the pad is worth here.
+-   Battery voltage sensing does **not** consume a pad in any case: the
+    board's own divider is on the internal P0.31 (`PIN_VBAT`) with enable
+    on P0.14. It sits on the BAT charger node, which this design does not
+    use.
 
 **If the budget needs to grow**, the drop-in escape hatch is the
 **XIAO nRF52840 Sense Plus** (PlatformIO board
@@ -519,16 +668,14 @@ footprint but breaks out 9 additional GPIOs on castellated SMD pads on
 the underside — roughly 6 of which are usable as general GPIO. It
 requires SMD-soldering the board down rather than using header pins.
 
-That is acceptable because physical buttons have been removed.
-
 The important optimization is bus sharing:
 
 -   **SPI:** CC1101 + e-paper. **This is what makes the design fit.**
     Giving each device its own SCK and MOSI would require 13 pins
     against 11 available.
--   **I²C:** BMP390 only, at present. With a single device there is no
-    sharing benefit today — the two pins buy a spare seat for a future
-    receiver-side SHT45 at zero additional GPIO cost (see §8).
+-   **I²C:** none on the receiver. Moving every sensor onto a
+    transmitter is what freed the two pads that now carry the e-paper
+    rail switch and CC1101 GDO2 (§4, §8).
 
 Without the shared SPI bus, the XIAO would not have enough pins.
 
@@ -702,13 +849,17 @@ E-paper refresh      8 mA x 3 s per 300 s          ~80 µA   <-- second
 idle   nRF52840 System ON, full RAM retention      ~3.2 µA
        P25Q16H flash in deep power-down            ~1.0 µA
        CC1101 SLEEP state                          ~0.2 µA
-       BMP390 sleep                                  ~2 µA
-       e-paper module standby (<0.017 mW)            ~5 µA
+       e-paper module, rail switched off (§11)        0
+       load-switch leakage                        ~0.1 µA   unmeasured
                                                   ---------
-                                                   ~11 µA
+                                                  ~4.5 µA
                                                  ----------
-load on the 3.3 V rail                            ~198 µA
+load on the 3.3 V rail                            ~191 µA
 ```
+
+**Idle is almost entirely the MCU.** With no sensor on the board and the
+panel's rail switched off while it sleeps, nothing else in the receiver
+draws meaningfully between refreshes.
 
 The regulator's own quiescent current does **not** belong in that
 column: it is drawn at VIN, on the other side of the converter, and adds
@@ -722,38 +873,38 @@ ends at 3.0 V. Power is what is conserved, so:
 I_batt = (3.3 V x I_load) / (efficiency x V_pack)  +  regulator Iq
 ```
 
-At ~198 µA of load (≈ 650 µW), with a nanoamp-Iq converter:
+At ~191 µA of load (≈ 630 µW), with a nanoamp-Iq converter:
 
 ``` text
-fresh    V_pack 4.5 V    buck mode      ~160 µA from the cells
-mid      V_pack 3.6 V    near unity     ~200 µA
-flat     V_pack 3.0 V    boost mode     ~250 µA
+fresh    V_pack 4.5 V    buck mode      ~150 µA from the cells
+mid      V_pack 3.6 V    near unity     ~190 µA
+flat     V_pack 3.0 V    boost mode     ~240 µA
 ```
 
 Note the direction: with fresh cells the pack supplies **less** current
 than the load draws, because the converter trades voltage for current.
-Standby behaves the same way — the ~11 µA sleeping load costs about
-9 µA from the cells when fresh, rising to ~15 µA when flat.
+Standby behaves the same way — the ~4.5 µA sleeping load costs about
+3.6 µA from the cells when fresh, rising to ~5.7 µA when flat.
 
 Both easy mistakes here — treating Iq as the standby cost, and summing
 rail-side load with VIN-side quiescent — are written up in
 `lessons-learned/power-budget-and-onboard-telemetry.md` §1.
 
-Averaged across the discharge curve the pack supplies roughly **200 µA**
+Averaged across the discharge curve the pack supplies roughly **190 µA**
 against ~2500 mAh of usable AA capacity. What the regulator's idle
 current is worth, holding everything else fixed:
 
 ``` text
 regulator     battery drain    runtime      cost
 -----------   -------------   ---------   ---------------
-nanoamp Iq         201 µA      1.42 yr    --
-11 µA Iq           212 µA      1.34 yr    -5%,  -27 days
-35 µA Iq           236 µA      1.21 yr    -15%, -77 days
+nanoamp Iq         194 µA      1.47 yr    --
+11 µA Iq           205 µA      1.39 yr    -5%,  -29 days
+35 µA Iq           229 µA      1.25 yr    -15%, -82 days
 ```
 
-**Idle is only ~6 % of the receiver's load, so the regulator is a
+**Idle is only ~2 % of the receiver's load, so the regulator is a
 second-order choice here.** The RX window and the display refresh
-together are ~95 % of the budget, which is the durable result and
+together are ~98 % of the budget, which is the durable result and
 confirms the principle in §18: shortening the RX window and suppressing
 unnecessary refreshes are worth far more than microamps of standby.
 
@@ -764,9 +915,9 @@ as the active side shrinks the regulator's share grows:
 ``` text
 receiver configuration        load     nanoamp    35 µA Iq   penalty
 ---------------------------  -------  ---------  ----------  -------
-RX 2 s,    refresh 5 min      198 µA   1.42 yr    1.21 yr     -15%
-RX 100 ms, refresh 5 min       96 µA   2.91 yr    2.14 yr     -26%
-RX 100 ms, refresh 15 min      43 µA   6.51 yr    3.62 yr     -44%
+RX 2 s,    refresh 5 min      191 µA   1.47 yr    1.25 yr     -15%
+RX 100 ms, refresh 5 min       90 µA   3.13 yr    2.26 yr     -28%
+RX 100 ms, refresh 15 min      36 µA   7.70 yr    3.96 yr     -49%
 ```
 
 So "idle doesn't matter much" is a statement about the *current*
@@ -783,7 +934,7 @@ the wake time in particular should be checked once the transmitter
 firmware exists:
 
 ``` text
-per 300 s cycle, charge drawn from the 3.3 V rail
+per 300 s cycle, charge drawn from the 3.3 V rail  (outdoor unit)
   MCU awake              6 mA x 25 ms          150 µA·s
   SHT45 measurement      5 mA x 8.2 ms          41 µA·s
   CC1101 TX, max power  34 mA x 5 ms           170 µA·s
@@ -826,6 +977,29 @@ budget. A transmitter that cold-boots from System OFF and runs a full
 Arduino init every cycle can easily spend more energy awake than asleep.
 Keep the MCU in System ON with RTC wake, and keep the wake path short.
 
+**The indoor transmitter's idle is dominated by its sensor.** The
+Waveshare BMP390 module's ~2 µA standby is larger than everything on
+that board except the MCU itself:
+
+``` text
+idle   nRF52840 System ON, full RAM retention        ~3.2 µA
+       P25Q16H flash in deep power-down              ~1.0 µA
+       CC1101 SLEEP state                            ~0.2 µA
+       Waveshare BMP390 module standby                 ~2 µA   <-- largest
+                                                    ---------
+                                                     ~6.4 µA
+                                                    ---------
+load on the 3.3 V rail                               ~7.6 µA
+```
+
+That is ~33 % more than an outdoor unit, and takes the nanoamp-regulator
+runtime from ~27 years to ~20. Both are far beyond the cells' own shelf
+life, so it changes nothing practical — the indoor unit stays
+shelf-life-limited, not consumption-limited. It would only matter if the
+module measures much worse than 2 µA on the bench, and the answer then is
+to gate its rail from one of that unit's spare pads (§8, §10), not to
+move it off I²C.
+
 ### 16.5 Regulator Choice, Per Device
 
 **The TPS63900 is the recommended part, not a hard requirement.** What
@@ -846,9 +1020,9 @@ each device actually needs:
     TPS63900 earns its price**, and where a high-Iq part should be
     refused.
 
-Fitting the same TPS63900 in all three units is the simplest answer and
-the current plan (`devices.md`), but a mixed BOM is legitimate: if only
-one low-Iq part can be sourced, it belongs in the transmitters.
+Fitting the same TPS63900 in every unit is the simplest answer and the
+current plan (`devices.md`), but a mixed BOM is legitimate: if only one
+low-Iq part can be sourced, it belongs in a transmitter.
 
 Worth evaluating for the transmitters specifically: their only reason to
 carry a regulator at all is to cap the fresh pack's ≈ 5.4 V against the
@@ -886,7 +1060,7 @@ nRF52840 reaches ~2.4 µA. Wi-Fi is not required, so nothing offsets the
 What that ~12 µA is worth differs sharply by device, for exactly the
 reason the regulator choice does (§16.5):
 
--   **Receiver** — ~12 µA against a ~198 µA load is ~6 %. Real, but far
+-   **Receiver** — ~12 µA against a ~191 µA load is ~6 %. Real, but far
     smaller than the RX window (~107 µA) or the display refresh
     (~80 µA). Standby current is not what decides the receiver's battery
     life, and this section should not be treated as load-bearing for it.
@@ -969,7 +1143,9 @@ Two caveats before shrinking the window:
     after losing sync, the receiver has no idea when the transmitter
     will speak and must listen across a full interval. The firmware
     needs an explicit acquisition mode distinct from the tracking mode
-    described here.
+    described here. GDO2 carrier sense (§6) is what keeps that mode from
+    being entered unnecessarily — to GDO0 alone, a collision is
+    indistinguishable from silence.
 -   **CC1101 Wake-on-Radio (WOR) is not mentioned in this design.** The
     chip can duty-cycle its own receiver in hardware and raise GDO0 only
     on a valid preamble, without waking the MCU at all. Given that GDO0
@@ -980,17 +1156,58 @@ Two caveats before shrinking the window:
 CC1101 startup from SLEEP to RX is ~240 µs, which is negligible against
 any of these intervals.
 
+### The Slot Spread Is a Floor Under the RX Window
+
+The receiver serves every transmitter from **one** coalesced RX window.
+Waking separately per transmitter would pay the guard interval once per
+unit, and the panel cannot be refreshed per packet in any case (§11). So
+the window has to span the last slot as well as the first, and the
+transmitters' slot spacing puts a floor under it that no amount of drift
+work can lift:
+
+``` text
+slot spacing   3 slots span   window (100 ms guard)   RX contribution
+------------   ------------   ---------------------   ---------------
+1000 ms            2000 ms           ~2100 ms              ~112 µA
+  50 ms             100 ms            ~200 ms               ~11 µA
+  25 ms              50 ms            ~150 ms                ~8 µA
+```
+
+A ~20-byte packet at 38.4 kbaud is roughly 4 ms of airtime, so 25–50 ms
+slots leave ample room for the packet plus turnaround. **Slot spacing
+therefore belongs in tens of milliseconds, not seconds.** At one-second
+spacing, adding a third transmitter widens the window by a full second
+and costs the receiver ~53 µA — more than its entire idle budget
+(§16.3), and enough to undo the work of shrinking the guard.
+
 ## 19. Transmitter Devices
 
-There are two transmitter devices.
+Three transmitters are specified. **Two are built** — the outdoor units.
+The third, indoor unit is a documented plan, not current hardware.
 
-Each transmitter contains:
+Every transmitter contains:
 
 -   Seeed Studio XIAO nRF52840 Sense.
 -   CC1101 radio.
--   SHT45 temperature/humidity sensor over I²C.
 -   Battery power supply (3 × AAA lithium primary or NiMH per
     `devices.md`).
+-   Zero or more I²C sensors, detected at boot (§8).
+
+Which sensor goes where:
+
+``` text
+unit          sensor              address   status
+-----------   -----------------   -------   ------------------
+Outdoor 1     SHT45               0x44      built
+Outdoor 2     SHT45               0x44      built
+Indoor        BMP390 (optional)   0x77      planned, not built
+```
+
+**GPIO is not tight on a transmitter.** SCK/MISO/MOSI and SDA/SCL take
+five fixed pads, CC1101 CS and GDO0 take two free-choice pads, and four
+free-choice pads are left over. That headroom is what §8 and §10 spend
+if a sensor module turns out to need a power gate, and it is why sensors
+can be added without revisiting the pin assignment.
 
 The transmitters operate periodically rather than continuously.
 
@@ -1001,7 +1218,7 @@ sleep
   |
 RTC wake
   |
-read sensor
+read whichever sensors were found at boot
   |
 wake CC1101
   |
@@ -1021,20 +1238,55 @@ regulator's quiescent current is the single largest term in the budget
 time per cycle costs ~2 µA, nearly half the entire idle budget. Sleep in
 System ON with RTC wake, and keep the wake path short.
 
-Each transmitter should have a unique device ID so the receiver can
-distinguish its packets.
+### Transmission Slots
 
-The two transmitters should ideally use scheduled transmission slots
-rather than transmitting simultaneously.
-
-For example:
+Each transmitter has a unique device ID so the receiver can distinguish
+its packets, and transmits in its own scheduled slot rather than
+simultaneously with the others:
 
 ``` text
-T+0.0 s    Transmitter 1
-T+1.0 s    Transmitter 2
+T+0 ms      Outdoor 1
+T+50 ms     Outdoor 2
+T+100 ms    Indoor        (reserved; nothing transmits here today)
 ```
 
-The exact spacing can be determined later.
+The third slot and its device ID are **reserved from the start even
+though no unit occupies them**. Slot allocation is part of the on-air
+schedule, so changing it later means reflashing every unit in the
+system. Reserving it now costs nothing.
+
+Spacing is given in tens of milliseconds because the coalesced RX window
+cannot be shorter than the slot spread — §18 works this out, and shows
+what second-scale spacing would cost the receiver.
+
+### The Indoor Transmitter — Planned, Not Built
+
+The indoor transmitter carries the system's barometer (§10). It is the
+same hardware as an outdoor unit with a different sensor fitted, and runs
+the same firmware image, because sensors are detected at boot rather than
+compiled in (§8).
+
+**Today it exists only in this document.** Two outdoor transmitters are
+built, and the receiver carries no code for a third unit. The receiver
+will gain a **compile-time switch** to enable it — deliberately not
+runtime discovery, which would mean carrying logic for a transmitter that
+is absent by design and would buy nothing. Enabling it means reflashing
+the receiver, which USB-C already serves (§14).
+
+Consequences worth stating plainly:
+
+-   **The system has no pressure measurement until this unit is built.**
+-   Its slot and device ID are already reserved (above), so building it
+    does not disturb the on-air schedule.
+-   It is the natural home for further sensors. An indoor SHT45 (§9) is
+    the most likely: it shares the existing bus at no pin cost and needs
+    no firmware variant. Four spare pads remain beyond that.
+-   Being indoors and close to the receiver, it should transmit at
+    **reduced output power**. At +10 dBm a metre away, the signal
+    reaches the receiver at roughly −5 to −15 dBm — near the top of the
+    CC1101's usable input range, where the front end can be
+    desensitised. Turning it down costs nothing, since TX is a small
+    part of a transmitter's budget (§16.4).
 
 ## 20. Radio Protocol Considerations
 
@@ -1043,6 +1295,9 @@ The custom packet protocol should eventually include at least:
 -   Protocol/version identifier.
 -   Transmitter ID.
 -   Packet sequence number.
+-   **Which measurements this packet carries** — the sensor set differs
+    per unit and is discovered at boot (§8), so the payload cannot be a
+    fixed shape.
 -   Sensor measurements.
 -   Battery information.
 -   Error/integrity protection.
@@ -1050,6 +1305,11 @@ The custom packet protocol should eventually include at least:
 The CC1101 already provides useful packet-handling features, but the
 application protocol should still make packets unambiguous and
 versionable.
+
+Two things must be settled before the outdoor units are flashed, because
+changing either afterwards means reflashing every unit in the system:
+the **device ID reserved for the indoor transmitter** and its **slot in
+the schedule** (§19). Reserving both now costs nothing.
 
 A monotonically increasing sequence number is particularly useful
 because the receiver can detect:
@@ -1100,17 +1360,25 @@ Shared code is likely to become useful for:
 A future project layout should therefore consider a common library
 shared by `rx` and `tx`.
 
-## 22. Current Receiver Wiring Concept
+## 22. Receiver Wiring Topology
+
+What connects to what, in shape. **Which pad carries which signal is in
+[`receiver-wiring.md`](receiver-wiring.md)**, along with the
+connector-level tables, the load-switch circuit and the assembly
+gotchas.
 
 ``` text
                     3 × AA
                        |
                 3.3 V regulator
                        |
-          +------------+-------------+
-          |            |             |
-          v            v             v
-       nRF52840      CC1101       peripherals
+          +------------+------------+
+          |            |            |
+          v            v            v
+       nRF52840      CC1101    load switch ----> e-paper VCC
+          |                         ^
+          |                         |  rail enable, default OFF
+          +---- GPIO ---------------+
           |
           +---- SPI SCK  -------- CC1101
           |                    \-- e-paper
@@ -1121,34 +1389,36 @@ shared by `rx` and `tx`.
           +---- SPI MISO -------- CC1101
           |
           +---- GPIO ------------ CC1101 CS
-          +---- GPIO ------------ CC1101 GDO0
+          +---- GPIO <----------- CC1101 GDO0   packet received
+          +---- GPIO <----------- CC1101 GDO2   carrier sense
           |
           +---- GPIO ------------ e-paper CS
           +---- GPIO ------------ e-paper DC
           +---- GPIO ------------ e-paper RST
           +---- GPIO <----------- e-paper BUSY
           |
-          +---- I²C SDA ---------- BMP390
-          |                        (spare seat for a future SHT45)
-          +---- I²C SCL ---------- BMP390
-          |
           +---- USB-C ------------ development
                                    calibration
                                    diagnostics
+
+   no I²C bus: every sensor lives on a transmitter (§8)
 ```
 
 ## 23. Current Design Decision
 
-The current receiver architecture is:
+The receiver is a **pure radio-and-display node**: no sensors, no
+buttons, everything it shows arrives over the air.
 
 -   **Controller:** Seeed Studio XIAO nRF52840 Sense.
--   **Radio:** CC1101 over shared SPI, including GDO0 interrupt.
--   **Display:** Waveshare 4.2-inch e-paper over shared SPI, with the
-    mandatory sleep/180 s/24 h handling rules of §11.
--   **Pressure:** Waveshare BMP390 module over I²C (0x77).
--   **Temperature/humidity:** none at the receiver — supplied by the two
-    transmitters over the radio link. The I²C bus can accept a local
-    SHT45 later at no GPIO cost (§8).
+-   **Radio:** CC1101 over shared SPI, with GDO0 (packet received) and
+    GDO2 (carrier sense) both wired (§6).
+-   **Display:** Waveshare 4.2-inch e-paper over shared SPI on a
+    GPIO-switched rail, with the mandatory sleep/180 s/24 h handling
+    rules of §11.
+-   **Sensors:** none. Temperature and humidity come from the two
+    outdoor transmitters; pressure will come from the indoor
+    transmitter once it is built (§19).
+-   **GPIO:** 11 signals into 11 pads, zero spare (§12).
 -   **User interface:** No physical buttons.
 -   **Configuration/calibration:** USB-C.
 -   **Power:** 3 × AA batteries through a wide-input buck-boost
@@ -1161,11 +1431,17 @@ The current receiver architecture is:
     with scheduled wakeup around synchronized transmitter slots.
     Shortening the RX window is the largest available saving (§18).
 
-Each transmitter is the same controller and radio plus an SHT45, on
-3 × AAA lithium primary. Its priorities are inverted: no display, so no
-rail-voltage constraint, and ~80 % of its energy goes to idle — which
-makes a **nanoamp-Iq regulator** and a short wake path the two decisions
-that matter (§16.4, §16.5).
+Each transmitter is the same controller and radio plus whatever I²C
+sensors are fitted, on 3 × AAA lithium primary. Its priorities are
+inverted: no display, so no rail-voltage constraint, and ~80 % of its
+energy goes to idle — which makes a **nanoamp-Iq regulator** and a short
+wake path the two decisions that matter (§16.4, §16.5). Unlike the
+receiver, it has spare pads.
+
+**Built today: two outdoor transmitters and the receiver.** The indoor
+transmitter and its barometer are specified here but not implemented,
+and the receiver will enable it with a compile-time switch (§19). Until
+that unit exists the system reports temperature and humidity only.
 
 The architecture prioritizes **low standby consumption, minimal hardware
 complexity, long battery life, and reliable scheduled radio operation**

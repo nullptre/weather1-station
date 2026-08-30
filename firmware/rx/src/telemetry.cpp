@@ -194,6 +194,7 @@ void telemetryVisualizeLed() {
     ledChannel(LED_RED,   false);
     ledChannel(LED_GREEN, false);
     ledChannel(LED_BLUE,  false);
+    delay(BLINK_GAP_MS);
 
     for (uint8_t i = 0; i < blinks; i++) {
         ledChannel(LED_RED, true);

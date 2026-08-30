@@ -65,7 +65,7 @@ serial console runs over native USB CDC rather than UART1.
 | D9 | MISO — also labelled SO or GDO1 | not shared |
 | D10 | MOSI — also labelled SI | shared with the e-paper |
 | D7 | CSN | |
-| D6 | GDO0 | configure for packet received |
+| D6 | GDO0 | packet received — and packet sent whenever the receiver transmits a config or timing packet ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire |
 | D5 | GDO2 | configure for carrier sense |
 | — | ANT | 433 MHz antenna |
 
@@ -209,6 +209,7 @@ RST stays wired (§11).
 | Why the budget is exactly full | `hardware-architecture.md` §12 |
 | Why the e-paper rail is switched | `hardware-architecture.md` §11 |
 | Why GDO2 is wired | `hardware-architecture.md` §6 |
+| When and why the receiver transmits | `scheduling-protocol.md` |
 | Why there is no I²C bus | `hardware-architecture.md` §8 |
 | Why power enters at 3V3, not BAT | `hardware-architecture.md` §16.1 |
 | What the parts are | `devices.md` |

@@ -49,7 +49,7 @@ D2    P0.28      free — CC1101 GDO2              input, interrupt
 D3    P0.29      sensor rail switch              output, active LOW
 D4    P0.04      I²C SDA  -- sensor bus          bidirectional
 D5    P0.05      I²C SCL  -- sensor bus          output
-D6    P1.11      CC1101 GDO0  (packet sent)      input, interrupt
+D6    P1.11      CC1101 GDO0  (packet sent/rcvd) input, interrupt
 D7    P1.12      CC1101 CSN                      output, active LOW
 D8    P1.13      SCK   -- CC1101 only            output
 D9    P1.14      MISO  -- CC1101 only            input
@@ -81,7 +81,7 @@ over native USB CDC, not UART1.
 | D9 | MISO — also labelled SO or GDO1 | |
 | D10 | MOSI — also labelled SI | |
 | D7 | CSN | |
-| D6 | GDO0 | configure for packet sent, so the MCU sleeps through TX |
+| D6 | GDO0 | packet sent, so the MCU sleeps through TX — and packet received while the unit listens for the receiver ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire |
 | D2 | GDO2 | only if fitted — see *Open Items* |
 | — | ANT | 433 MHz antenna |
 
@@ -90,6 +90,14 @@ Silkscreen labels and header order vary between CC1101 module vendors.
 
 Nothing else shares this bus, so the receiver's 1 kΩ series resistors
 have no counterpart here. SPI mode 0, about 4 MHz.
+
+**Receiving costs no wiring.** The CC1101 is a transceiver, so the
+receiver's config and timing packets
+([`scheduling-protocol.md`](scheduling-protocol.md)) arrive on these same
+three SPI lines and raise the same GDO0 pin — no pad, no part, no trace.
+What a transmitter pays for the reverse channel is a ~0.73 µA receive
+window per cycle (§16.4), and that is a firmware decision, not this
+document's.
 
 The indoor unit transmits at **reduced output power** — a metre from the
 receiver, +10 dBm arrives near the top of the CC1101's usable input range
@@ -280,10 +288,12 @@ Three decisions this document cannot make on its own.
 **Which unit is which.** Both outdoor units are hardware-identical — same
 board, same SHT45 at 0x44 — so boot-time probing cannot tell them apart,
 yet each needs a distinct device ID and transmission slot, frozen before
-either is flashed. §20 sets out the options. Only one of them touches
-this document: strapping **D0** to GND on one unit, read once at boot
-with the internal pull-up enabled and the pull-up then disabled, so
-nothing stands. D0 is reserved against that choice.
+either is flashed. §20 sets out the options. Two of them touch this
+document: strapping **D0** to GND on one unit, read once at boot with the
+internal pull-up enabled and the pull-up then disabled, so nothing
+stands — or letting the receiver assign both over the air
+([`scheduling-protocol.md`](scheduling-protocol.md)), which needs no pad
+at all and would free D0. D0 stays reserved until that is settled.
 
 **Whether to wire GDO2.** The receiver wires it to tell a collision from
 a genuine sync loss (§6). A transmitter has no equivalent need in a
@@ -291,7 +301,9 @@ scheduled system, but carrier sense before transmitting is the mechanism
 a listen-before-talk regime would require, and the 433 MHz duty-cycle
 rules are still unchecked (§20). The pad costs nothing today and a
 rebuild costs an opened enclosure, which is the same argument that put
-GDO2 on the receiver from the start.
+GDO2 on the receiver from the start. Note that carrier sense is also
+readable over SPI from `PKTSTATUS`/`RSSI` whenever the MCU is awake, so
+the pad buys being *woken* by carrier, not carrier sense itself.
 
 **Whether the built units get modified.** The rail switch and the
 divider are both additions to hardware that already exists. The rail
@@ -303,6 +315,7 @@ convenience.
 | Question | Section |
 |---|---|
 | What a transmitter is and does | `hardware-architecture.md` §19 |
+| How a unit learns its slot, and keeps it | `scheduling-protocol.md` |
 | Why the sensors are on the transmitters | `hardware-architecture.md` §8 |
 | Why idle dominates, and what it costs | `hardware-architecture.md` §16.4 |
 | Which regulator, and why it matters here | `hardware-architecture.md` §16.5 |

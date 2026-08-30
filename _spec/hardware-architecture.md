@@ -26,8 +26,10 @@
 >     local regulations.
 > 4.  **Nothing yet tells one outdoor transmitter from the other (§20).**
 >     They are hardware-identical, so boot-time probing cannot assign
->     device IDs or slots, and both must be fixed before either unit is
->     flashed.
+>     device IDs or slots. Both must be fixed before either unit is
+>     flashed *unless* the receiver assigns them over the air
+>     ([`scheduling-protocol.md`](scheduling-protocol.md)), which is also
+>     undecided.
 
 ## 1. Project Overview
 
@@ -1001,6 +1003,16 @@ idle between cycles
 load on the 3.3 V rail                          ~6.2 µA   idle is ~80%
 ```
 
+**This budget assumes the transmitter only ever talks.** If it also
+listens for a per-cycle timing correction — which
+[`scheduling-protocol.md`](scheduling-protocol.md) argues is required
+for slots tens of milliseconds wide — a 10 ms receive window adds
+160 µA·s of radio and ~60 µA·s of MCU per cycle, taking the rail load
+from ~6.2 µA to **~6.9 µA and the runtime from 24.9 to ~23.6 years**.
+The block above and the runtime table below are both the talk-only
+baseline; the protocol is not settled, and the delta is small enough
+that either way the unit stays shelf-life-limited.
+
 The sensor row is zero because the module's rail is switched, not
 because the sensor is cheap: the Adafruit SHT45 breakout draws ~190 µA
 powered, which is why the switch exists
@@ -1077,6 +1089,35 @@ stays inside 1.8–3.6 V without conversion removes the regulator — and
 therefore its entire idle cost — from the dominant term of the
 transmitter budget. Not yet analysed; the cell chemistry and its
 end-of-life voltage decide whether it is viable.
+
+### 16.6 Which Device Pays
+
+**When a cost can be placed on either device, it goes on the receiver.**
+This is a design requirement, and it decides questions the two budgets
+above cannot — cases where the same work could be done at either end and
+the arithmetic alone does not choose. The scheduling protocol
+([`scheduling-protocol.md`](scheduling-protocol.md)) is where it binds
+hardest: the receiver does the long listening, the receiver repeats
+itself, the receiver retries.
+
+The justification is **serviceability, not runtime**. The receiver is
+indoors, reachable, and runs on three AA cells that take a minute to
+change. A transmitter is outdoors in a weatherproof enclosure that has
+to be opened, on AAA lithium primaries chosen for sub-zero operation.
+The two are not comparable jobs even when the two energies are.
+
+The second reason is that a transmitter has nothing to gain from the
+headroom. §16.4 puts its life at the **cells' shelf life** rather than
+at the circuit's drain, so microamps saved there buy no additional
+service interval — while the receiver's 1.5 years is a real interval
+that real work shortens.
+
+**This is a tie-breaker for placement, not a licence to spend.** The
+receiver's absolute runtime is the *shorter* of the two by roughly 7:1
+(§16.3, §16.4), and its budget is dominated by two items — the RX window
+and the display refresh — that are worth far more attention than
+anything this rule redistributes. Placing a cost on the receiver is
+correct; adding one there that need not exist is not.
 
 ## 17. Why nRF52840 Instead of ESP32-S3
 
@@ -1183,7 +1224,7 @@ largest consumer in the budget (§16.3), that margin is expensive. A
 guard of ~100 ms is defensible once drift is characterised on the bench,
 which would cut the RX contribution from ~107 µA to well under 20 µA.
 
-Two caveats before shrinking the window:
+Three caveats before shrinking the window:
 
 -   **Initial acquisition is a separate problem.** On first boot, or
     after losing sync, the receiver has no idea when the transmitter
@@ -1192,6 +1233,15 @@ Two caveats before shrinking the window:
     described here. GDO2 carrier sense (§6) is what keeps that mode from
     being entered unnecessarily — to GDO0 alone, a collision is
     indistinguishable from silence.
+    [`scheduling-protocol.md`](scheduling-protocol.md) specifies how a
+    transmitter joins the schedule and what bounding that mode costs.
+-   **The drift above is between *every* pair of clocks, not just
+    against the receiver.** Two transmitters synchronised once walk into
+    each other's slots within minutes — a cold unit crosses 50 ms of
+    spacing in about nine. Slots of this width therefore require a
+    recurring correction back to each transmitter, not a one-off
+    alignment; [`scheduling-protocol.md`](scheduling-protocol.md) works
+    out that channel and its cost.
 -   **CC1101 Wake-on-Radio (WOR) is not mentioned in this design.** The
     chip can duty-cycle its own receiver in hardware and raise GDO0 only
     on a valid preamble, without waking the MCU at all. Given that GDO0
@@ -1277,12 +1327,20 @@ read whichever sensors were found at boot
   |
 wake CC1101
   |
-transmit packet
+transmit packet in this unit's slot
+  |
+listen ~10 ms for the receiver's timing correction   (proposed)
   |
 CC1101 sleep
   |
 MCU sleep
 ```
+
+The listening step is proposed, not settled. It is what keeps a unit
+inside a slot tens of milliseconds wide — clocks drift into each other
+within minutes at that width — and it costs ~0.73 µA, about 12 % of the
+transmitter's load (§16.4). See
+[`scheduling-protocol.md`](scheduling-protocol.md).
 
 **A transmitter is idle-dominated, unlike the receiver.** One
 transmission costs milliseconds where the receiver's guard window costs
@@ -1312,7 +1370,15 @@ system. Reserving it now costs nothing.
 
 Spacing is given in tens of milliseconds because the coalesced RX window
 cannot be shorter than the slot spread — §18 works this out, and shows
-what second-scale spacing would cost the receiver.
+what second-scale spacing would cost the receiver. Slots this narrow are
+also why a one-off alignment is not enough: clocks drift into each
+other's slots within minutes, so the schedule has to be maintained
+rather than merely established
+([`scheduling-protocol.md`](scheduling-protocol.md)).
+
+If the receiver assigns slots at run time instead — the option §20
+leaves open — the schedule stops being part of the compiled image and
+nothing above has to be frozen before flashing.
 
 ### The Indoor Transmitter — Planned, Not Built
 
@@ -1361,10 +1427,20 @@ The CC1101 already provides useful packet-handling features, but the
 application protocol should still make packets unambiguous and
 versionable.
 
+**Traffic runs in both directions.** The receiver sends a join request's
+reply and a per-cycle timing correction, so the protocol needs
+receiver-originated packet types as well — see
+[`scheduling-protocol.md`](scheduling-protocol.md), which also covers
+what a join request and a config packet must carry. This costs no
+hardware: the CC1101 is a transceiver at both ends and a GDO pin's
+meaning is an `IOCFG` register write.
+
 Two things must be settled before the outdoor units are flashed, because
 changing either afterwards means reflashing every unit in the system:
 the **device ID reserved for the indoor transmitter** and its **slot in
-the schedule** (§19). Reserving both now costs nothing.
+the schedule** (§19). Reserving both now costs nothing — and if the
+receiver ends up assigning slots over the air, neither is compiled in
+and the constraint disappears.
 
 ### How a Transmitter Learns Which Unit It Is — Unresolved
 
@@ -1384,8 +1460,17 @@ what they cost:
     [`transmitter-wiring.md`](transmitter-wiring.md).
 -   **A compile-time define per unit.** Cheapest to write and the one
     that breaks §8's single-image property.
+-   **Assigned over the air by the receiver**, in the config packet that
+    already has to carry the unit's slot
+    ([`scheduling-protocol.md`](scheduling-protocol.md)). No hardware, no
+    table to edit when a board is replaced, and the single-image property
+    survives. It needs some identity to address the config packet to, but
+    the factory `DEVICEID` serves for that whether or not it is also the
+    on-air ID.
 
-Undecided. It blocks flashing either outdoor unit.
+Undecided. Note that the last option **removes the blocker rather than
+resolving it**: slots and IDs stop being part of the compiled image, so
+neither has to be frozen before a unit is flashed.
 
 A monotonically increasing sequence number is particularly useful
 because the receiver can detect:

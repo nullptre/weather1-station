@@ -258,7 +258,7 @@ it does not know that a chip slept any other way is asleep, and a reset
 desynchronises it from the chip permanently. The half-initialised custom
 instruction is worse than a clean failure — it is nondeterministic.
 
-**The fix is `flashReleaseDeepPowerDown()` in `firmware/experiments/src/main.cpp`**:
+**The fix is `flashReleaseDeepPowerDown()` in `firmware/experiments/src/flash.cpp`**:
 drive the QSPI pins as GPIO, clock `0xAB` out MSB-first in SPI mode 0,
 wait `FLASH_WAKE_US`, then start the transport. NOR flash has no minimum
 clock frequency, so software SPI is legitimate here rather than a hack;
@@ -345,7 +345,7 @@ and settleable only with a meter. [TBM]
 ### Cost and placement
 
 Two `digitalWrite()`s, once, at the top of `setup()` —
-`senseChipsPowerOff()` in `main.cpp`. It deliberately does **not** go in
+`senseChipsPowerOff()` in `sense.cpp`. It deliberately does **not** go in
 the per-cycle sleep path: nothing ever turns these chips back on, so once
 is enough. `setup()` is also the earliest the sketch can act, because
 `initVariant()` has already run by then.
@@ -376,9 +376,9 @@ both lines idling high — call it 0.5–1 mA. That is not a rounding error
 against a ~10 µA budget; it is the same order of mistake as leaving QSPI
 enabled.
 
-**The test is wired into the firmware.** `senseChipsPowerOff()` in
-`main.cpp` carries the full procedure, and the comparison case is a build
-flag rather than a hand-edit:
+**The test is wired into the firmware.** `sense.cpp` carries the full
+procedure, and the comparison case is a build flag rather than a
+hand-edit:
 
 | Build | Rails | Boot log says |
 |---|---|---|
@@ -616,8 +616,10 @@ from the two datasheet figures
 
 ## 9. Framework Reference
 
-The telemetry itself lives in `firmware/experiments/src/telemetry.{h,cpp}`, kept
-out of `main.cpp` so the sleep/flash experiment stays readable.
+Under `firmware/experiments/src/`, the telemetry lives in `telemetry.{h,cpp}`,
+the QSPI flash handling in `flash.{h,cpp}` and the Sense IMU/microphone rails in
+`sense.{h,cpp}`, all kept out of `main.cpp` so the sleep experiment stays
+readable.
 
 Framework line references verified against
 `framework-arduinoadafruitnrf52 @ 1.10101.0` as installed. Re-check after

@@ -72,6 +72,31 @@ transmitter is in
     coalesced RX window, so the slot spread sets a floor under that
     window (hardware-architecture.md §18)
 
+#### Module pinout
+
+The boards in hand are the common 8-pin 433 MHz style, in this order:
+
+| Pin | Signal | Also labelled |
+|---:|---|---|
+| 1 | GND | |
+| 2 | VCC | |
+| 3 | GDO0 | |
+| 4 | CSN | CS, SS |
+| 5 | SCK | CLK |
+| 6 | MOSI | SI |
+| 7 | MISO / GDO1 | SO |
+| 8 | GDO2 | |
+
+GDO1 shares pin 7 with MISO and is therefore unusable — GDO0 and GDO2
+are the only status lines available. Ground and supply are adjacent at
+one end, so a header seated one position out feeds 3.3 V into GDO0.
+
+**This order is a property of these boards, not of the chip.** Other
+vendors' CC1101 modules arrange the same eight signals differently, so
+wire a different batch by silkscreen name rather than by this table
+([`transmitter-wiring.md`](transmitter-wiring.md),
+[`receiver-wiring.md`](receiver-wiring.md)).
+
 ### Temperature and Humidity Sensor
 
 - **Adafruit STEMMA QT SHT45** (PID 5665)
@@ -177,8 +202,8 @@ One receiver unit is used. Pin-level wiring for everything below is in
     received, **GDO2** for carrier sense. GDO2 is what lets the receiver
     tell a collision from a genuine sync loss, so a one-off collision
     does not trigger a costly acquisition window
-    (hardware-architecture.md §6). GDO1 is unusable — it is multiplexed
-    onto SPI MISO.
+    (hardware-architecture.md §6). Two is all there are — GDO1 shares a
+    pin with MISO (see the pinout in section 1).
 
 ### Sensors
 

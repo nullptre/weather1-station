@@ -3,12 +3,15 @@
 #include <Adafruit_SPIFlashBase.h>
 
 #include "telemetry.h"  // on-board voltage / temperature / reset-reason readings
+#include "cc1101.h"     // 433 MHz radio: one random packet per cycle, then SLEEP
 
 // --- Experiment: periodic low-power sleep ------------------------------------
 //
 // One cycle = LED on for 1 s, then 10 s asleep, forever. The on-board flash
 // chip is sent to deep power-down for the sleep and woken again afterwards,
-// where a read proves it survived.
+// where a read proves it survived. The CC1101 puts one packet of random bytes
+// on the air in the same awake window and goes back to its own power-down
+// state, so the sleeping board can be measured with the radio attached.
 //
 // "Asleep" here is the nRF52840's System ON low-power mode: the CPU is halted
 // with a WFE instruction and only the 32.768 kHz RTC keeps ticking so it can be
@@ -364,7 +367,8 @@ void setup() {
     }
 
     Serial.println("Weather station starting");
-    Serial.printf("Sleep experiment: LED on %lu ms, then asleep %lu ms\n",
+    Serial.printf("Sleep experiment: LED on %lu ms, one radio packet, "
+                  "then asleep %lu ms\n",
                   (unsigned long)AWAKE_MS, (unsigned long)SLEEP_MS);
 
     // Reported rather than done here: senseChipsPowerOff() already ran at the
@@ -414,6 +418,12 @@ void setup() {
         Serial.println("QSPI flash: not detected, flash steps will be skipped");
     }
 
+    // Reset the radio, load its 433 MHz configuration and leave it asleep.
+    // Done once: the configuration survives the CC1101's own SLEEP state, so a
+    // cycle only has to wake the chip, not set it up again. A missing or
+    // unwired module is reported and then skipped, never waited on.
+    cc1101Begin();
+
     setLed(false, false, false);  // boot done, LED off
     flashSleep();                 // enter loop() in the same state a cycle ends in
 }
@@ -428,6 +438,11 @@ void loop() {
 
     flashWake();
     flashVerify(cycle);
+
+    // One packet of random bytes on 433.92 MHz, then the radio puts itself
+    // back into its ~0.2 uA power-down state for the rest of the cycle. It
+    // returns there on every path, including the failure ones.
+    cc1101SendRandomPacket(cycle);
 
     delay(AWAKE_MS);
 

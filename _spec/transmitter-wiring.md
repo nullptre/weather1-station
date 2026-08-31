@@ -91,6 +91,10 @@ Silkscreen labels and header order vary between CC1101 module vendors.
 Nothing else shares this bus, so the receiver's 1 kΩ series resistors
 have no counterpart here. SPI mode 0, about 4 MHz.
 
+Driving the chip from this MCU has five traps that fail silently, three
+of them costing either the whole idle budget or the whole configuration:
+[`lessons-learned/cc1101-over-nrf52840-spi.md`](lessons-learned/cc1101-over-nrf52840-spi.md).
+
 **Receiving costs no wiring.** The CC1101 is a transceiver, so the
 receiver's config and timing packets
 ([`scheduling-protocol.md`](scheduling-protocol.md)) arrive on these same
@@ -321,5 +325,6 @@ convenience.
 | Which regulator, and why it matters here | `hardware-architecture.md` §16.5 |
 | Why power enters at 3V3, not BAT | `hardware-architecture.md` §16.1 |
 | Why the module's rail is switched | `lessons-learned/breakout-boards-are-not-their-chips.md` |
+| How to drive the CC1101 without leaking current | `lessons-learned/cc1101-over-nrf52840-spi.md` |
 | What a transmitter can measure about itself | `lessons-learned/power-budget-and-onboard-telemetry.md` §6 |
 | What the parts are | `devices.md` |

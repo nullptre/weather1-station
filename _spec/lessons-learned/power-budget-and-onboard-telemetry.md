@@ -578,7 +578,10 @@ from the two datasheet figures
    power-down; left idle after RX it is milliamps. It has no load switch
    — the receiver's GPIO budget ran out (`../hardware-architecture.md`
    §12) — so sleeping it is a firmware guarantee with the watchdog as
-   the only backstop.
+   the only backstop. **The MCU's own SPI peripheral is a second, easily
+   missed half of the same job**: `SPI` is SPIM3, which keeps drawing
+   current after being disabled unless `SPI.end()` runs
+   ([`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md) §1).
 
 ---
 
@@ -669,7 +672,12 @@ any framework upgrade.
       `DCDCEN` for the awake portion.
 - [ ] Compute the optimal sync interval once packet length and bitrate
       are fixed (§5 trade-off).
-- [ ] Confirm CC1101 `SPWD` is issued on every sleep path.
+- [ ] Measure board idle with the CC1101 attached. The experiment
+      firmware already strobes `SPWD` on every exit path and tears down
+      SPIM3 with `SPI.end()`
+      ([`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md)), so
+      what is left to learn is what the *module* adds around the chip —
+      expect ~0.2 µA if there is no power LED on it.
 - [ ] Measure idle current before/after grounding P1.08 and P1.10, to put
       a number on what the floating Sense rails were costing (§4).
 - [ ] Confirm the `Wire1` pull-ups sit on the switched `6D_PWR` net, not

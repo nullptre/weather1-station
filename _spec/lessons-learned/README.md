@@ -1,0 +1,13 @@
+# Lessons Learned — Index
+
+Current knowledge, not an archive: everything here is written in the
+present tense, kept true, and pruned when it stops applying. Evidence
+tiers ([DS], [SRC], [COM], [MSR], [TBM]) are defined once, in
+[`power-budget-and-onboard-telemetry.md`](power-budget-and-onboard-telemetry.md).
+
+| File | What it saves you from |
+|---|---|
+| [`power-budget-and-onboard-telemetry.md`](power-budget-and-onboard-telemetry.md) | The idle-current budget itself: what the regulator, the MCU, the QSPI flash and the radio each cost, which peripherals keep drawing current after being "disabled", and what the board can and cannot measure about its own power. |
+| [`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md) | Feeding the XIAO at 3V3 rather than BAT, and the measured 4.55 µA that route gives. |
+| [`breakout-boards-are-not-their-chips.md`](breakout-boards-are-not-their-chips.md) | A sensor datasheet describes the die, not the LDO and power LED around it — the SHT45 module draws ~190 µA against a 0.4 µW chip figure. |
+| [`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md) | The radio and the SPI peripheral under it: `SPI.end()` vs. anomaly 195, EasyDMA's refusal to transmit from flash, and three CC1101 traps that fail silently. |

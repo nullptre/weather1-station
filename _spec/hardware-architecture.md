@@ -147,7 +147,7 @@ differences that matter here are:
 two extra lines of firmware and nothing else.
 
 **Status: implemented** in the receiver firmware — `senseChipsPowerOff()`
-in `firmware/rx/src/main.cpp`, called once at the top of `setup()`. Not
+in `firmware/experiments/src/main.cpp`, called once at the top of `setup()`. Not
 the sleep path: nothing turns these chips back on, so once per boot is
 enough. The transmitter firmware will need the same two lines.
 

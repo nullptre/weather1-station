@@ -1,7 +1,7 @@
 # Lessons Learned — Power Budget and On-Board Telemetry
 
 Recorded 2026-08-29, from research done while adding voltage/temperature
-telemetry to `firmware/rx/src/main.cpp`.
+telemetry to `firmware/experiments/src/main.cpp`.
 
 Scope: what the receiver can measure about its own power, what the real
 idle-current numbers are, and which of them threaten the **~10 µA idle**
@@ -258,7 +258,7 @@ it does not know that a chip slept any other way is asleep, and a reset
 desynchronises it from the chip permanently. The half-initialised custom
 instruction is worse than a clean failure — it is nondeterministic.
 
-**The fix is `flashReleaseDeepPowerDown()` in `firmware/rx/src/main.cpp`**:
+**The fix is `flashReleaseDeepPowerDown()` in `firmware/experiments/src/main.cpp`**:
 drive the QSPI pins as GPIO, clock `0xAB` out MSB-first in SPI mode 0,
 wait `FLASH_WAKE_US`, then start the transport. NOR flash has no minimum
 clock frequency, so software SPI is legitimate here rather than a hack;
@@ -613,7 +613,7 @@ from the two datasheet figures
 
 ## 9. Framework Reference
 
-The telemetry itself lives in `firmware/rx/src/telemetry.{h,cpp}`, kept
+The telemetry itself lives in `firmware/experiments/src/telemetry.{h,cpp}`, kept
 out of `main.cpp` so the sleep/flash experiment stays readable.
 
 Framework line references verified against

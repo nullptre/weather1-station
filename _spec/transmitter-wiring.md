@@ -81,7 +81,7 @@ over native USB CDC, not UART1.
 | XIAO | CC1101 | Note | wire color |
 |---|---|---|---|
 | 3V3 | VCC | **3.3 V only** — not 5 V tolerant, supply or signals | red |
-| GND | GND | | blue |
+| GND | GND | | black |
 | D8 | SCK | | grey |
 | D9 | MISO — also labelled SO or GDO1 | | green |
 | D10 | MOSI — also labelled SI | | violet |

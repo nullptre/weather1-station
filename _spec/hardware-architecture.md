@@ -199,7 +199,7 @@ sites and are measured there; pressure is a whole-locality quantity and
 is measured once, at the indoor transmitter (§10, §19).
 
 Keeping the receiver sensor-free is what frees the two pads that now
-carry the e-paper rail switch and the CC1101 GDO2 line (§12).
+carry the e-paper's rail switch and DC line (§12).
 
 ## 5. SPI Bus
 
@@ -706,8 +706,8 @@ The important optimization is bus sharing:
     Giving each device its own SCK and MOSI would require 13 pins
     against 11 available.
 -   **I²C:** none on the receiver. Moving every sensor onto a
-    transmitter is what freed the two pads that now carry the e-paper
-    rail switch and CC1101 GDO2 (§4, §8).
+    transmitter is what freed the two pads that now carry the e-paper's
+    rail switch and DC line (§4, §8).
 
 Without the shared SPI bus, the XIAO would not have enough pins.
 

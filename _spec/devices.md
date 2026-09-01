@@ -209,7 +209,7 @@ One receiver unit is used. Pin-level wiring for everything below is in
 
 **None.** The receiver measures nothing; every reading arrives over the
 radio link. It has no external I²C bus at all, which is what frees the
-two pads carrying the e-paper rail switch and CC1101 GDO2.
+two pads carrying the e-paper's rail switch and DC line.
 
 ### Display
 

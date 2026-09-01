@@ -36,7 +36,7 @@ Board held with USB-C at the top:
 D8/D9/D10 are locked to SPI and D4/D5 to I²C by the hardware, which
 places the radio and the sensor bus before any choice is made. The map
 below fills in around them so each module's wires stay together: the
-sensor on D3--D5, the radio on D6--D10, housekeeping on D0--D2.
+sensor on D3--D5, the radio on D6--D10 plus D2, housekeeping on D0--D1.
 
 ## Assignment
 
@@ -56,14 +56,19 @@ D9    P1.14      MISO  -- CC1101 only            input
 D10   P1.15      MOSI  -- CC1101 only            output
 ```
 
-D0 and D2 carry nothing today. They are named for the two things most
-likely to claim them, both discussed under *Open Items*; either can go to
-something else instead.
+D0 and D2 carry nothing today, and both are discussed under *Open Items*.
+D0 is named for the thing most likely to claim it and can go to something
+else instead. **D2 is held for GDO2 whether or not GDO2 is ever fitted**:
+it is the receiver's GDO2 pad, and spending it here would split the
+shared driver's pin constants for the sake of one line.
 
-CC1101 CSN and GDO0 sit on **the same pads as on the receiver** (D7 and
-D6), so the shared radio driver takes the same pin constants in both
-firmwares. GDO2 cannot match — the receiver has it on D5, which is SCL
-here — so it moves to D2.
+CC1101 CSN, GDO0 and GDO2 sit on **the same pads as on the receiver**
+(D7, D6 and D2), so the shared radio driver takes the same pin constants
+in both firmwares. D2 is what lets GDO2 match: D4/D5 are the sensor bus
+here, and this device's other spare pad is spoken for by the device-ID
+strap (*Open Items*). The receiver has the slack to meet it — its
+e-paper lines are pad-agnostic, so the radio's assignment is the fixed
+one on both boards.
 
 D0--D3 are the analog-capable pads (AIN0, AIN1, AIN4, AIN5). Only one
 ADC input is needed, and putting it on D1 leaves the remaining spares

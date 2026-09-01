@@ -12,6 +12,10 @@ Transmitters are not covered here — see
 [`transmitter-wiring.md`](transmitter-wiring.md). They use seven of the
 eleven pads and have room to spare (§19).
 
+> **The assembled receiver has D2 and D5 the other way round** — e-paper
+> DC on D2, CC1101 GDO2 on D5. Swapping those two wires is the whole of
+> the rework, and nothing else about the unit changes.
+
 ## The XIAO's Pads
 
 Board held with USB-C at the top:
@@ -29,9 +33,10 @@ Board held with USB-C at the top:
 
 D8/D9/D10 are locked to SPI by the hardware. The remaining eight pads
 are free choice, and eight signals need them, so the only decision is
-which pad carries which signal. The map below gives the e-paper the top
-of the left column and the CC1101 the bottom-left plus the whole right
-column, so each module's wires stay together and none cross.
+which pad carries which signal. The CC1101 takes the whole right column
+plus D2, which puts all three of its GPIO lines on the same pads a
+transmitter uses ([`transmitter-wiring.md`](transmitter-wiring.md)); the
+e-paper takes what is left of the left column.
 
 ## Assignment
 
@@ -40,16 +45,22 @@ Pad   nRF52840   Signal                          Direction
 ----  ---------  ------------------------------  -------------------
 D0    P0.02      e-paper BUSY                    input
 D1    P0.03      e-paper RST                     output
-D2    P0.28      e-paper DC                      output
+D2    P0.28      CC1101 GDO2  (carrier sense)    input, interrupt
 D3    P0.29      e-paper CS                      output
 D4    P0.04      e-paper rail switch             output, active LOW
-D5    P0.05      CC1101 GDO2  (carrier sense)    input, interrupt
+D5    P0.05      e-paper DC                      output
 D6    P1.11      CC1101 GDO0  (packet received)  input, interrupt
 D7    P1.12      CC1101 CSN                      output, active LOW
 D8    P1.13      SCK   -- CC1101 and e-paper     output
 D9    P1.14      MISO  -- CC1101 only            input
 D10   P1.15      MOSI  -- CC1101 and e-paper     output
 ```
+
+CC1101 CSN, GDO0 and GDO2 sit on **the same pads as on a transmitter**
+(D7, D6 and D2), so the shared radio driver takes the same pin constants
+in both firmwares. The e-paper fills in around them: none of its five
+lines cares which pad it gets, so the radio's assignment is the one that
+gets to be fixed.
 
 D4/D5 are the hardware I²C pads and D6/D7 the hardware UART pads. Both
 pairs are ordinary GPIO in this device: there is no I²C bus (§8), and the
@@ -66,7 +77,7 @@ serial console runs over native USB CDC rather than UART1.
 | D10 | MOSI — also labelled SI | shared with the e-paper |
 | D7 | CSN | |
 | D6 | GDO0 | packet received — and packet sent whenever the receiver transmits a config or timing packet ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire |
-| D5 | GDO2 | configure for carrier sense |
+| D2 | GDO2 | configure for carrier sense |
 | — | ANT | 433 MHz antenna |
 
 Silkscreen labels and header order vary between CC1101 module vendors.
@@ -85,7 +96,7 @@ module before trusting them.
 | D10 | DIN | blue | shared with CC1101 MOSI; **1 kΩ in series** |
 | D8 | CLK | yellow | shared with CC1101 SCK; **1 kΩ in series** |
 | D3 | CS | orange | |
-| D2 | DC | green | |
+| D5 | DC | green | |
 | D1 | RST | white | |
 | D0 | BUSY | purple | |
 
@@ -179,7 +190,8 @@ So a builder does not go looking for it:
 
 **Never call `Wire.begin()` on the receiver.** D4/D5 are the hardware I²C
 pads. There is no bus here, but a library that calls `Wire.begin()` would
-reconfigure the rail switch and GDO2 out from under the firmware.
+reconfigure the e-paper's rail switch and DC line out from under the
+firmware.
 
 **Back-powering through the shared bus.** A powered-down chip whose input
 pins are being driven will feed itself through its input protection

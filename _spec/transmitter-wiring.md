@@ -73,16 +73,16 @@ over native USB CDC, not UART1.
 
 ## XIAO ↔ CC1101
 
-| XIAO | CC1101 | Note |
-|---|---|---|
-| 3V3 | VCC | **3.3 V only** — not 5 V tolerant, supply or signals |
-| GND | GND | |
-| D8 | SCK | |
-| D9 | MISO — also labelled SO or GDO1 | |
-| D10 | MOSI — also labelled SI | |
-| D7 | CSN | |
-| D6 | GDO0 | packet sent, so the MCU sleeps through TX — and packet received while the unit listens for the receiver ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire |
-| D2 | GDO2 | only if fitted — see *Open Items* |
+| XIAO | CC1101 | Note | wire color |
+|---|---|---|---|
+| 3V3 | VCC | **3.3 V only** — not 5 V tolerant, supply or signals | red |
+| GND | GND | | blue |
+| D8 | SCK | | grey |
+| D9 | MISO — also labelled SO or GDO1 | | green |
+| D10 | MOSI — also labelled SI | | violet |
+| D7 | CSN | | orange |
+| D6 | GDO0 | packet sent, so the MCU sleeps through TX — and packet received while the unit listens for the receiver ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire | brown |
+| D2 | GDO2 | only if fitted — see *Open Items* | yellow |
 | — | ANT | 433 MHz antenna |
 
 Silkscreen labels and header order vary between CC1101 module vendors.

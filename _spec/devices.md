@@ -76,16 +76,16 @@ transmitter is in
 
 The boards in hand are the common 8-pin 433 MHz style, in this order:
 
-| Pin | Signal | Also labelled |
-|---:|---|---|
-| 1 | GND | |
-| 2 | VCC | |
-| 3 | GDO0 | |
-| 4 | CSN | CS, SS |
-| 5 | SCK | CLK |
-| 6 | MOSI | SI |
-| 7 | MISO / GDO1 | SO |
-| 8 | GDO2 | |
+| Pin | Signal | Also labelled | wire color |
+|---:|---|---|---|
+| 1 | GND | | blue |
+| 2 | VCC | | red |
+| 3 | GDO0 | | brown |
+| 4 | CSN | CS, SS | orange |
+| 5 | SCK | CLK | grey |
+| 6 | MOSI | SI | violet |
+| 7 | MISO / GDO1 | SO | green |
+| 8 | GDO2 | | yellow |
 
 GDO1 shares pin 7 with MISO and is therefore unusable — GDO0 and GDO2
 are the only status lines available. Ground and supply are adjacent at

@@ -42,6 +42,22 @@ static void setLed(bool red, bool green, bool blue) {
     digitalWrite(LED_BLUE,  blue  ? LOW : HIGH);
 }
 
+// Two green blinks, used to acknowledge a packet that made it onto the air.
+// The LED is already solid green for the awake window, so a blink can only be
+// seen as a gap in that green: each pulse goes dark first and lights up again,
+// which leaves the LED green at the end exactly as it was found. The four
+// pauses stretch a successful cycle's awake window by about half a second.
+static const uint32_t BLINK_MS = 120;
+
+static void blinkGreenTwice() {
+    for (uint8_t i = 0; i < 2; i++) {
+        setLed(false, false, false);
+        delay(BLINK_MS);
+        setLed(false, true, false);
+        delay(BLINK_MS);
+    }
+}
+
 void setup() {
     // The board's initVariant() already configures these three pins as outputs
     // before setup() runs (variants/Seeed_XIAO_nRF52840_Sense/variant.cpp:58),
@@ -127,8 +143,13 @@ void loop() {
 
     // One packet of random bytes on 433.92 MHz, then the radio puts itself
     // back into its ~0.2 uA power-down state for the rest of the cycle. It
-    // returns there on every path, including the failure ones.
-    cc1101SendRandomPacket(cycle);
+    // returns there on every path, including the failure ones. Two green
+    // blinks report that the packet actually went out, so a run can be
+    // followed on battery with no serial monitor attached; a cycle that stays
+    // solid green is one where the radio was absent or the send failed.
+    if (cc1101SendRandomPacket(cycle)) {
+        blinkGreenTwice();
+    }
 
     delay(AWAKE_MS);
 

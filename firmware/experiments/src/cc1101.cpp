@@ -466,6 +466,12 @@ bool cc1101SendRandomPacket(uint32_t cycle) {
     // experiment and is the one thing a production transmitter should change:
     // hardware-architecture.md section 19 has the MCU sleeping through the
     // transmission on this very pin's interrupt.
+    //
+    // Both edges are timestamped with micros(), which on this core advances in
+    // steps of 976.6 us, so the startup and air-time figures printed below carry
+    // about a millisecond of uncertainty and cannot resolve anything shorter
+    // than that. The timeouts are milliseconds wide, so they are unaffected.
+    // _spec/lessons-learned/time-is-counted-in-ticks.md has the details.
     const uint32_t sync_timeout_us = 20000;
     const uint32_t done_timeout_us = 50000;
 

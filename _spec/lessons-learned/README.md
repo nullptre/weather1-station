@@ -11,3 +11,4 @@ tiers ([DS], [SRC], [COM], [MSR], [TBM]) are defined once, in
 | [`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md) | Feeding the XIAO at 3V3 rather than BAT, and the measured 4.55 µA that route gives. |
 | [`breakout-boards-are-not-their-chips.md`](breakout-boards-are-not-their-chips.md) | A sensor datasheet describes the die, not the LDO and power LED around it — the SHT45 module draws ~190 µA against a 0.4 µW chip figure. |
 | [`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md) | The radio and the SPI peripheral under it: `SPI.end()` vs. anomaly 195, EasyDMA's refusal to transmit from flash, and three CC1101 traps that fail silently. |
+| [`time-is-counted-in-ticks.md`](time-is-counted-in-ticks.md) | `micros()` steps in 976 µs on this core, and `delay(10)` guarantees 8.8 ms — so no datasheet wait may rest on it, and no printed µs figure means what it says. |

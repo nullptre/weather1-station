@@ -5,14 +5,16 @@
 #include "cc1101.h"     // 433 MHz radio: one random packet per cycle, then SLEEP
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
 #include "sense.h"      // Sense-only IMU + microphone, held off at their rails
+#include "sht45.h"      // I2C temperature/humidity sensor: one reading per cycle
 
 // --- Experiment: periodic low-power sleep ------------------------------------
 //
 // One cycle = LED on for 1 s, then 10 s asleep, forever. The on-board flash
 // chip is sent to deep power-down for the sleep and woken again afterwards,
-// where a read proves it survived. The CC1101 puts one packet of random bytes
-// on the air in the same awake window and goes back to its own power-down
-// state, so the sleeping board can be measured with the radio attached.
+// where a read proves it survived. The SHT45 is read once and the CC1101 puts
+// one packet of random bytes on the air in the same awake window, each going
+// back to its own low-power state afterwards, so the sleeping board can be
+// measured with the radio and the sensor attached.
 //
 // "Asleep" here is the nRF52840's System ON low-power mode: the CPU is halted
 // with a WFE instruction and only the 32.768 kHz RTC keeps ticking so it can be
@@ -42,20 +44,24 @@ static void setLed(bool red, bool green, bool blue) {
     digitalWrite(LED_BLUE,  blue  ? LOW : HIGH);
 }
 
-// Two green blinks, used to acknowledge a packet that made it onto the air.
-// The LED is already solid green for the awake window, so a blink can only be
-// seen as a gap in that green: each pulse goes dark first and lights up again,
-// which leaves the LED green at the end exactly as it was found. The four
-// pauses stretch a successful cycle's awake window by about half a second.
+// Two blinks, used to acknowledge a step of the cycle that worked: blue for a
+// sensor reading, green for a packet that made it onto the air. The LED is
+// already solid green for the awake window, so a blink can only be seen as a
+// gap in that green — each pulse goes dark first and lights up again — and the
+// green is restored at the end, leaving the LED exactly as it was found. The
+// four pauses stretch the awake window by about half a second per pair.
 static const uint32_t BLINK_MS = 120;
+static const uint32_t BEFORE_BLINKS_MS = 700;
 
-static void blinkGreenTwice() {
+static void blinkTwice(bool red, bool green, bool blue) {
+    delay(BEFORE_BLINKS_MS);
     for (uint8_t i = 0; i < 2; i++) {
         setLed(false, false, false);
         delay(BLINK_MS);
-        setLed(false, true, false);
+        setLed(red, green, blue);
         delay(BLINK_MS);
     }
+    setLed(false, false, false);  // back to the awake window's green
 }
 
 void setup() {
@@ -95,8 +101,8 @@ void setup() {
     }
 
     Serial.println("Weather station starting");
-    Serial.printf("Sleep experiment: LED on %lu ms, one radio packet, "
-                  "then asleep %lu ms\n",
+    Serial.printf("Sleep experiment: LED on %lu ms, one sensor reading, "
+                  "one radio packet, then asleep %lu ms\n",
                   (unsigned long)AWAKE_MS, (unsigned long)SLEEP_MS);
 
     // Reported rather than done here: senseChipsPowerOff() already ran at the
@@ -126,6 +132,11 @@ void setup() {
     // unwired module is reported and then skipped, never waited on.
     cc1101Begin();
 
+    // Identify the temperature/humidity sensor and leave the I2C peripheral
+    // disabled again. A missing or unwired module is reported and then skipped,
+    // never waited on.
+    sht45Begin();
+
     setLed(false, false, false);  // boot done, LED off
     flashSleep();                 // enter loop() in the same state a cycle ends in
 }
@@ -140,15 +151,25 @@ void loop() {
 
     flashWake();
     flashVerify(cycle);
+    setLed(false, false, false);
+
+    // One temperature and humidity reading, printed to the serial log, with the
+    // I2C peripheral switched off again either way. Two blue blinks report that
+    // the sensor answered and its data passed the checksum, so a run can be
+    // followed on battery with no serial monitor attached. Read before the
+    // radio, which is the order a real transmitter needs: measure first, then
+    // put the measurement on the air.
+    if (sht45Read(cycle)) {
+        blinkTwice(false, false, true);
+    }
 
     // One packet of random bytes on 433.92 MHz, then the radio puts itself
     // back into its ~0.2 uA power-down state for the rest of the cycle. It
     // returns there on every path, including the failure ones. Two green
-    // blinks report that the packet actually went out, so a run can be
-    // followed on battery with no serial monitor attached; a cycle that stays
+    // blinks report that the packet actually went out; a cycle that stays
     // solid green is one where the radio was absent or the send failed.
     if (cc1101SendRandomPacket(cycle)) {
-        blinkGreenTwice();
+        blinkTwice(false, true, false);
     }
 
     delay(AWAKE_MS);
@@ -198,6 +219,13 @@ void loop() {
 // start-of-frame packet every millisecond, each of which briefly wakes the CPU;
 // that alone costs a few mA and dwarfs everything else. Run the board from
 // battery to measure the sleep current.
+//
+// With the SHT45 module attached, idle is no longer an MCU measurement: the
+// Adafruit breakout's VIN is on the permanent 3V3 rail here, so its regulator
+// and power LED draw whatever they draw for the whole ten seconds and should
+// dominate everything the firmware does. That is the experiment, not an
+// oversight — see the note at the end of sht45.cpp for the two numbers the
+// result has to be told apart from.
 //
 // The Sense board's IMU and microphone are switched off in setup(); see
 // senseChipsPowerOff() in sense.cpp. How much that is worth is still unmeasured,

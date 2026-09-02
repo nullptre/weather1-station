@@ -120,14 +120,15 @@ Adafruit SHT45 at 0x44; the indoor unit will carry a Waveshare BMP390 at
 this wiring is identical on every unit.
 
 The Adafruit board has a STEMMA QT socket and a 5-pin header carrying the
-same nets. Either works. STEMMA QT / Qwiic cable colours:
+same nets. Either works. No cable comes with the board, so the colours
+below are the jumper wires chosen for the built units.
 
-| XIAO | Adafruit SHT45 | Header pin | Cable |
+| XIAO | Adafruit SHT45 | Header pin | wire color |
 |---|---|---|---|
 | *switched 3.3 V* | VIN | 1 | red — through the rail switch, below |
 | — | 3Vo | 2 | leave unconnected — it is an output |
 | GND | GND | 3 | black |
-| D5 | SCL | 4 | yellow |
+| D5 | SCL | 4 | white |
 | D4 | SDA | 5 | blue |
 
 **Power the module at VIN, not at 3Vo.** 3Vo is the output of the

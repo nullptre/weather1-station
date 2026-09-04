@@ -3,12 +3,15 @@
 
 #include <Arduino.h>
 
-// CC1101 433 MHz transceiver, wired per _spec/transmitter-wiring.md:
-// SPI on D8/D9/D10, CSN on D7, GDO0 on D6.
+// CC1101 433 MHz transceiver. Transmitters and receivers give the radio the
+// same pads — SPI on D8/D9/D10, CSN on D7, GDO0 on D6, GDO2 on D2 — so one
+// driver serves both (_spec/transmitter-wiring.md, _spec/receiver-wiring.md).
 //
 // This is the transmit half only — enough to prove the radio is alive, put a
 // packet on the air and get the chip back down to its ~0.2 uA SLEEP state so
-// the board's idle current can be measured with the radio attached.
+// the board's idle current can be measured with the radio attached. A receiver
+// transmits too (_spec/scheduling-protocol.md); the receive half is still to
+// be written.
 
 // Reset the chip, load the 433 MHz configuration, verify the SPI link works in
 // both directions, and leave the radio in SLEEP. Prints what it found.

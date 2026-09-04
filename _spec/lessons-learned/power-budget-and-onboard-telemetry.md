@@ -1,7 +1,7 @@
 # Lessons Learned — Power Budget and On-Board Telemetry
 
 Recorded 2026-08-29, from research done while adding voltage/temperature
-telemetry to `firmware/experiments/src/main.cpp`.
+telemetry to `firmware/experiments-tx/src/main.cpp`.
 
 Scope: what the receiver can measure about its own power, what the real
 idle-current numbers are, and which of them threaten the **~10 µA idle**
@@ -258,7 +258,7 @@ it does not know that a chip slept any other way is asleep, and a reset
 desynchronises it from the chip permanently. The half-initialised custom
 instruction is worse than a clean failure — it is nondeterministic.
 
-**The fix is `flashReleaseDeepPowerDown()` in `firmware/experiments/src/flash.cpp`**:
+**The fix is `flashReleaseDeepPowerDown()` in `firmware/shared/flash.cpp`**:
 drive the QSPI pins as GPIO, clock `0xAB` out MSB-first in SPI mode 0,
 wait `FLASH_WAKE_US`, then start the transport. NOR flash has no minimum
 clock frequency, so software SPI is legitimate here rather than a hack;
@@ -616,10 +616,10 @@ from the two datasheet figures
 
 ## 9. Framework Reference
 
-Under `firmware/experiments/src/`, the telemetry lives in `telemetry.{h,cpp}`,
-the QSPI flash handling in `flash.{h,cpp}` and the Sense IMU/microphone rails in
-`sense.{h,cpp}`, all kept out of `main.cpp` so the sleep experiment stays
-readable.
+Under `firmware/shared/`, the telemetry lives in `telemetry.{h,cpp}`, the QSPI
+flash handling in `flash.{h,cpp}` and the Sense IMU/microphone rails in
+`sense.{h,cpp}` — one copy, built into every firmware in the project, and all
+kept out of each sketch's `main.cpp` so the sleep experiment stays readable.
 
 Framework line references verified against
 `framework-arduinoadafruitnrf52 @ 1.10101.0` as installed. Re-check after

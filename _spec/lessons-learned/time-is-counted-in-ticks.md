@@ -1,7 +1,7 @@
 # Lessons Learned — Time on This Core Is Counted in Ticks
 
 Recorded 2026-09-02, from reading the installed Arduino core against the
-timing figures `firmware/experiments` prints.
+timing figures `firmware/experiments-tx` prints.
 
 Evidence tiers are the ones defined in
 [`power-budget-and-onboard-telemetry.md`](power-budget-and-onboard-telemetry.md).
@@ -86,7 +86,7 @@ Compounded, `delay(10)` guarantees only about **8.8 ms**.
 **The rule: never let a hardware timing requirement rest on `delay()`
 alone.** Ask for a couple of milliseconds more than the datasheet
 demands, and where the device allows it, make the operation check itself
-instead — the SHT45 read in `firmware/experiments/src/sht45.cpp` retries
+instead — the SHT45 read in `firmware/experiments-tx/src/sht45.cpp` retries
 until the sensor stops NACKing its address, which turns the wait into an
 optimisation rather than a correctness requirement.
 
@@ -108,6 +108,6 @@ tautology.
 
 - The sleep this tick drives, and why `delay()` is the right way to
   reach it: the note on the sleep in
-  `firmware/experiments/src/main.cpp`.
+  `firmware/experiments-tx/src/main.cpp`.
 - The other class of trap where the code looks right and the number is
   wrong: [`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md).

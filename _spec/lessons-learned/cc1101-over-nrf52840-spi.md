@@ -2,7 +2,7 @@
 
 Recorded 2026-08-31, from reading the installed Arduino core and the
 CC1101 datasheet while adding the radio to
-`firmware/experiments/src/cc1101.cpp`.
+`firmware/shared/cc1101.cpp`.
 
 Evidence tiers are the ones defined in
 [`power-budget-and-onboard-telemetry.md`](power-budget-and-onboard-telemetry.md).

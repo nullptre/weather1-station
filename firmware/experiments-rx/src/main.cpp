@@ -8,13 +8,10 @@
 
 // --- Receiver experiment: periodic low-power sleep ----------------------------
 //
-// The receiver-side counterpart of firmware/experiments, and the base the
+// The receiver-side counterpart of firmware/experiments-tx, and the base the
 // receive path gets built on: same board, same radio pins, no sensors. There
 // is no I2C bus on a receiver — every sensor is on a transmitter
 // (_spec/receiver-wiring.md) — and the e-paper panel is not wired in here yet.
-//
-// The four modules beside this file are copies of that firmware's, so a fix to
-// telemetry, flash, sense or cc1101 has to be made in both places.
 //
 // One cycle = LED on for 1 s, then 10 s asleep, forever. The on-board flash
 // chip is sent to deep power-down for the sleep and woken again afterwards,

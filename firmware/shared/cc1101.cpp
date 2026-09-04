@@ -11,10 +11,10 @@
 
 // --- Pins ---------------------------------------------------------------------
 //
-// From _spec/receiver-wiring.md, which gives the radio the same three pads a
-// transmitter uses. SCK/MISO/MOSI are fixed by the board at D8/D9/D10
-// (P1.13/P1.14/P1.15) and reach the radio through the core's `SPI` object;
-// only these are ours to choose. GDO2 goes to D2 and is unused so far.
+// The same on both device kinds (_spec/transmitter-wiring.md,
+// _spec/receiver-wiring.md). SCK/MISO/MOSI are fixed by the board at
+// D8/D9/D10 (P1.13/P1.14/P1.15) and reach the radio through the core's `SPI`
+// object; only these two are ours to choose.
 static const uint8_t PIN_CC1101_CSN  = D7;  // P1.12, active LOW
 static const uint8_t PIN_CC1101_GDO0 = D6;  // P1.11, packet status, IOCFG0
 
@@ -58,12 +58,13 @@ static const uint8_t MARCSTATE_IDLE = 0x01;
 //
 //   IOCFG0  0x06  GDO0 asserts when the sync word has been sent and de-asserts
 //                 at the end of the packet. That pair of edges is how the TX
-//                 is timed below, and it is the pin receiver-wiring.md
-//                 gives to D6.
+//                 is timed below, and it is the pin both wiring specs
+//                 give to D6.
 //   IOCFG1  0x2E  3-state, and not optional: GDO1 is multiplexed onto MISO, so
 //                 anything else here fights the SPI bus.
-//   IOCFG2  0x2E  3-state. A receiver wires GDO2 to D2 for carrier sense,
-//                 but nothing here configures or reads it yet.
+//   IOCFG2  0x2E  3-state. A transmitter leaves the pad unwired; a receiver
+//                 has GDO2 on D2 for carrier sense, which nothing here
+//                 configures or reads yet.
 //   FREQ2/1/0     433.919830 MHz with the module's 26 MHz crystal:
 //                 FREQ = f_carrier x 2^16 / 26 MHz = 0x10B071.
 //   PKTCTRL0 0x05 variable length, CRC on, whitening off. The first FIFO byte
@@ -83,7 +84,7 @@ static const uint8_t MARCSTATE_IDLE = 0x01;
 // This table lives in flash and is deliberately never handed to SPI.transfer()
 // — see writeReg() for why that would silently do nothing.
 static const uint8_t CC1101_CONFIG[] = {
-    0x2E,  // 0x00 IOCFG2    GDO2: 3-state (D2, carrier sense, unused so far)
+    0x2E,  // 0x00 IOCFG2    GDO2: 3-state (unused so far)
     0x2E,  // 0x01 IOCFG1    GDO1: 3-state (shared with MISO)
     0x06,  // 0x02 IOCFG0    GDO0: asserted from sync word to end of packet
     0x47,  // 0x03 FIFOTHR   ADC retention on, FIFO threshold 33/32

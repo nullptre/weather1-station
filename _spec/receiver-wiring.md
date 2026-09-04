@@ -12,10 +12,6 @@ Transmitters are not covered here — see
 [`transmitter-wiring.md`](transmitter-wiring.md). They use seven of the
 eleven pads and have room to spare (§19).
 
-> **The assembled receiver has D2 and D5 the other way round** — e-paper
-> DC on D2, CC1101 GDO2 on D5. Swapping those two wires is the whole of
-> the rework, and nothing else about the unit changes.
-
 ## The XIAO's Pads
 
 Board held with USB-C at the top:

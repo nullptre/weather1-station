@@ -34,18 +34,25 @@ static const uint8_t CC1101_READ_SINGLE = 0x80;
 static const uint8_t CC1101_READ_BURST  = 0xC0;
 
 static const uint8_t CC1101_SRES  = 0x30;  // reset
+static const uint8_t CC1101_SRX   = 0x34;  // enable RX
 static const uint8_t CC1101_STX   = 0x35;  // enable TX
 static const uint8_t CC1101_SIDLE = 0x36;  // leave TX/RX, go to IDLE
 static const uint8_t CC1101_SPWD  = 0x39;  // power down when CSN goes high
+static const uint8_t CC1101_SFRX  = 0x3A;  // flush the RX FIFO (IDLE or overflow)
 static const uint8_t CC1101_SFTX  = 0x3B;  // flush the TX FIFO (IDLE only)
 
 static const uint8_t CC1101_PARTNUM   = 0x30;  // status regs — read with 0xC0
 static const uint8_t CC1101_VERSION   = 0x31;
+static const uint8_t CC1101_RSSI      = 0x34;  // same address as the SRX strobe
 static const uint8_t CC1101_MARCSTATE = 0x35;
+static const uint8_t CC1101_RXBYTES   = 0x3B;  // same address as the SFTX strobe
 static const uint8_t CC1101_PATABLE   = 0x3E;
 static const uint8_t CC1101_TXFIFO    = 0x3F;
+static const uint8_t CC1101_RXFIFO    = 0x3F;  // same address, read instead of write
 
-static const uint8_t MARCSTATE_IDLE = 0x01;
+static const uint8_t MARCSTATE_IDLE            = 0x01;
+static const uint8_t MARCSTATE_RX              = 0x0D;
+static const uint8_t MARCSTATE_RXFIFO_OVERFLOW = 0x11;
 
 // --- Configuration ------------------------------------------------------------
 //
@@ -70,16 +77,22 @@ static const uint8_t MARCSTATE_IDLE = 0x01;
 //   PKTCTRL0 0x05 variable length, CRC on, whitening off. The first FIFO byte
 //                 is the length, which is what makes a random-length packet
 //                 one write rather than a register change.
-//   MCSM1   0x30  TXOFF_MODE = IDLE, so the chip parks itself in IDLE after
-//                 the packet instead of hanging in TX — and IDLE is the only
-//                 state SPWD may be issued from.
-//   MCSM0   0x18  FS_AUTOCAL = 01: calibrate on every IDLE -> TX. Required
-//                 here, because sleeping between packets loses the
-//                 calibration. PO_TIMEOUT = 10 (64 counts) is TI's
+//   PKTCTRL1 0x04 APPEND_STATUS on, so a received packet carries two extra
+//                 bytes after the payload: RSSI, then LQI with the CRC result
+//                 in bit 7. That is where the receive path gets all three
+//                 numbers from. CRC autoflush stays off deliberately — a
+//                 packet that fails its CRC is worth seeing, not discarding.
+//   MCSM1   0x30  TXOFF_MODE and RXOFF_MODE both IDLE, so the chip parks
+//                 itself in IDLE after a packet instead of hanging in TX or
+//                 staying in RX — and IDLE is the only state SPWD may be
+//                 issued from.
+//   MCSM0   0x18  FS_AUTOCAL = 01: calibrate on every IDLE -> TX and
+//                 IDLE -> RX. Required here, because sleeping between packets
+//                 loses the calibration. PO_TIMEOUT = 10 (64 counts) is TI's
 //                 recommendation when the chip is used with SLEEP.
-//   FIFOTHR 0x47  ADC_RETENTION = 1, TI's fix for sensitivity loss after
-//                 waking from SLEEP with a narrow filter. Costs nothing in TX;
-//                 set now so the eventual RX path inherits it.
+//   FIFOTHR 0x47  ADC_RETENTION = 1, TI's fix for the receiver sensitivity
+//                 lost after waking from SLEEP with a narrow channel filter —
+//                 which is every receive window this firmware opens.
 //
 // This table lives in flash and is deliberately never handed to SPI.transfer()
 // — see writeReg() for why that would silently do nothing.
@@ -273,6 +286,39 @@ static void writeFifoBurst(const uint8_t *data, uint8_t len) {
     SPI.transfer(CC1101_TXFIFO | CC1101_WRITE_BURST);
     SPI.transfer(data, nullptr, len);
     deselect();
+}
+
+// The RX FIFO, read the same way: one CSN assertion, one burst header, then a
+// byte at a time. The CC1101 sees a burst — CSN stays low throughout — while
+// the SPI side never hands EasyDMA a buffer, so nothing depends on what the
+// SPIM chooses to clock out while it reads.
+//
+// Safe only once the packet is complete. Reading the FIFO while the radio is
+// still writing into it returns bytes that were never there, which is why the
+// caller waits for GDO0 to fall first.
+// Returns false when the chip never released SO, which is the one case where
+// dest is left holding nothing — the caller has to know that rather than
+// report whatever was in the buffer.
+static bool readFifoBurst(uint8_t *dest, uint8_t len) {
+    if (!selectAndWaitReady()) {
+        return false;
+    }
+    SPI.transfer(CC1101_RXFIFO | CC1101_READ_BURST);
+    for (uint8_t i = 0; i < len; i++) {
+        dest[i] = SPI.transfer(0);
+    }
+    deselect();
+    return true;
+}
+
+// The RSSI registers hold a signed value in half-decibel steps, offset by a
+// band- and bitrate-dependent constant: 74 dB is TI's figure for these settings
+// (datasheet section 17.3). The offset is a typical, not a calibration, so
+// treat the absolute number as approximate and the differences between readings
+// as real.
+static int16_t rssiDbm(uint8_t raw) {
+    const int16_t signed_raw = raw >= 128 ? (int16_t)raw - 256 : (int16_t)raw;
+    return (int16_t)(signed_raw / 2 - 74);
 }
 
 // --- Bringing the bus up and taking it back down ------------------------------
@@ -528,6 +574,147 @@ bool cc1101SendRandomPacket(uint32_t cycle) {
     Serial.println();
 
     return marcstate == MARCSTATE_IDLE;
+}
+
+bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
+    memset(out, 0, sizeof(*out));
+
+    if (!present) {
+        Serial.printf("cycle %lu: no radio, skipping receive window\n",
+                      (unsigned long)cycle);
+        return false;
+    }
+
+    busBegin();
+
+    // Same wake as the transmit path: CSN low plus the SO handshake, with the
+    // longer budget the crystal start-up needs out of SLEEP.
+    if (!selectAndWaitReady(10000)) {
+        Serial.printf("cycle %lu: CC1101 did not wake (SO stayed high)\n",
+                      (unsigned long)cycle);
+        busEnd();
+        return false;
+    }
+    deselect();
+
+    // A stale FIFO would prepend a previous window's leftovers to this packet,
+    // and SFRX is only legal from IDLE or from the overflow state.
+    strobe(CC1101_SIDLE);
+    strobe(CC1101_SFRX);
+
+    const uint32_t start = millis();
+    strobe(CC1101_SRX);
+
+    // GDO0 rises on a received sync word exactly as it does on a transmitted
+    // one — IOCFG0 = 0x06 covers both directions — and falls at the end of the
+    // packet. So the window is a poll of one pin, and the packet is complete
+    // before anything is read out of the FIFO.
+    bool sync = false;
+    while (millis() - start < window_ms) {
+        if (digitalRead(PIN_CC1101_GDO0) == HIGH) {
+            sync = true;
+            break;
+        }
+    }
+
+    // Nothing may be read out of the FIFO until GDO0 falls. That edge is the
+    // end of the packet, and it is the only thing that makes the read safe:
+    // reading while the radio is still writing returns bytes that were never
+    // received. A window that sees the sync word but never the falling edge
+    // therefore reads nothing at all and says so.
+    bool completed = false;
+    if (sync) {
+        // The longest packet this configuration allows is PKTLEN 61 bytes plus
+        // a length byte and two CRC bytes, about 13 ms at 38.4 kBaud.
+        const uint32_t packet_start = millis();
+        while (millis() - packet_start <= 50) {
+            if (digitalRead(PIN_CC1101_GDO0) == LOW) {
+                completed = true;
+                break;
+            }
+        }
+    }
+    out->listened_ms = millis() - start;
+
+    // RXOFF_MODE parks the chip in IDLE once a packet is in, so this reads RX
+    // when the window was silent and IDLE when it was not.
+    out->marcstate = readStatusReg(CC1101_MARCSTATE);
+
+    if (completed) {
+        const uint8_t rxbytes = readStatusReg(CC1101_RXBYTES);
+        out->overflow = (rxbytes & 0x80) != 0 ||
+                        out->marcstate == MARCSTATE_RXFIFO_OVERFLOW;
+
+        // Length byte, payload, then the two bytes APPEND_STATUS adds.
+        const uint8_t available = rxbytes & 0x7F;
+        if (available >= 3) {
+            uint8_t len = readReg(CC1101_RXFIFO);
+            if (len > sizeof(out->payload)) {
+                len = sizeof(out->payload);
+            }
+            if ((uint16_t)len + 3 > available) {
+                len = (uint8_t)(available - 3);
+            }
+
+            uint8_t tail[2];
+            if (readFifoBurst(out->payload, len) &&
+                readFifoBurst(tail, sizeof(tail))) {
+                out->packet   = true;
+                out->length   = len;
+                out->rssi_dbm = rssiDbm(tail[0]);
+                out->lqi      = (uint8_t)(tail[1] & 0x7F);
+                out->crc_ok   = (tail[1] & 0x80) != 0;
+            }
+        }
+    }
+
+    // The noise floor, which on a quiet channel is the only number a window
+    // produces and the most useful thing this measures. RSSI is only meaningful
+    // while the chip is in RX with its AGC settled, which after a silent window
+    // it already is. After a packet the chip has left RX, so re-arm rather than
+    // report the packet's own strength as the noise floor, and give the radio
+    // 5 ms: the IDLE -> RX calibration MCSM0 asks for costs ~720 us on its own,
+    // and the AGC needs to settle after that before RSSI means anything.
+    if (out->marcstate != MARCSTATE_RX) {
+        strobe(CC1101_SRX);
+        delayMicroseconds(5000);
+    }
+    if (readStatusReg(CC1101_MARCSTATE) == MARCSTATE_RX) {
+        out->noise_dbm   = rssiDbm(readStatusReg(CC1101_RSSI));
+        out->noise_valid = true;
+    }
+
+    // Every exit path leaves the chip in SLEEP, and SFRX is what clears an
+    // overflow — the one state that persists until the FIFO is flushed.
+    strobe(CC1101_SIDLE);
+    strobe(CC1101_SFRX);
+    radioSleep();
+    busEnd();
+
+    Serial.printf("cycle %lu: CC1101 listened %lu ms, ",
+                  (unsigned long)cycle, (unsigned long)out->listened_ms);
+    if (out->packet) {
+        Serial.printf("heard %u B, CRC %s, RSSI %d dBm, LQI %u",
+                      out->length, out->crc_ok ? "ok" : "FAILED",
+                      out->rssi_dbm, out->lqi);
+    } else if (sync && !completed) {
+        Serial.print("sync word but the packet never ended");
+    } else if (sync) {
+        Serial.print("sync word but nothing readable in the FIFO");
+    } else {
+        Serial.print("nothing");
+    }
+    if (out->noise_valid) {
+        Serial.printf(", noise %d dBm", out->noise_dbm);
+    }
+    Serial.printf(", MARCSTATE 0x%02X%s, radio in SLEEP",
+                  out->marcstate, out->overflow ? ", RX FIFO OVERFLOWED" : "");
+    for (uint8_t i = 0; i < out->length; i++) {
+        Serial.printf(" %02X", out->payload[i]);
+    }
+    Serial.println();
+
+    return true;
 }
 
 // Measuring what the radio costs at idle: the CC1101's own SLEEP current is

@@ -130,8 +130,9 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
     memcpy(stats.packet_head, rx.payload, stats.packet_head_len);
 }
 
-// The panel is 32 characters wide in the font the display driver carries, so
-// every line below is composed to fit rather than trimmed to fit.
+// The panel is 27 characters wide and 12 lines tall in the font the display
+// driver carries, so every line below is composed to fit rather than trimmed to
+// fit, and there are exactly as many of them as there are rows.
 static void updateDisplay(uint32_t cycle) {
     // epaperShowLines() enforces the refresh interval itself and would simply
     // decline; asking first only avoids composing a scene fifteen cycles out of
@@ -140,16 +141,16 @@ static void updateDisplay(uint32_t cycle) {
         return;
     }
 
-    static char text[12][33];
+    static char text[12][28];
     const char *lines[12];
 
     const uint16_t mv       = readVddMillivolts();
     const int16_t  deci_c   = (int16_t)(readDieTemperatureC() * 10.0f);
     const uint32_t up_s     = millis() / 1000;
 
-    snprintf(text[0], sizeof(text[0]), "RX EXPERIMENT   cycle %lu",
+    snprintf(text[0], sizeof(text[0]), "RX EXPERIMENT  cycle %lu",
              (unsigned long)cycle);
-    snprintf(text[1], sizeof(text[1]), "windows %lu   heard %lu",
+    snprintf(text[1], sizeof(text[1]), "windows %lu  heard %lu",
              (unsigned long)stats.windows, (unsigned long)stats.heard);
     if (stats.have_noise) {
         snprintf(text[2], sizeof(text[2]), "noise floor %d dBm", stats.noise_dbm);

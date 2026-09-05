@@ -277,14 +277,23 @@ static bool bringUp(bool report) {
     digitalWrite(PIN_EPD_DC, HIGH);
     pinMode(PIN_EPD_RST, OUTPUT);
     digitalWrite(PIN_EPD_RST, HIGH);
-    settleMs(10);
+    settleMs(100);
 
     digitalWrite(PIN_EPD_RST, LOW);
-    settleMs(10);
+    settleMs(2);
     digitalWrite(PIN_EPD_RST, HIGH);
+    // 100 / 2 / 100 ms, and none of it is padding: at 10 / 10 / 10 every
+    // refresh timed out on BUSY and left the panel washed out. A panel
+    // addressed before it is ready accepts every byte and reports nothing, so
+    // the damage surfaces later as an update that never finishes and never as
+    // an error here.
+    //
+    // BUSY is watched across the settle rather than after it: BUSY rising at
+    // all is the only evidence available that a panel is attached, and by the
+    // end of 100 ms it has long since fallen.
     const bool busy_after_reset = waitBusyHigh(20);
     waitBusyLow(200);
-    settleMs(10);
+    settleMs(100);
 
     busBegin();
 
@@ -303,13 +312,19 @@ static bool bringUp(bool report) {
         return false;
     }
 
+    writeCommand(SSD1683_UPDATE_CTRL1);
+    writeData(0x40);  // bypass the red plane as 0
+    writeData(0x00);  // single chip
+
+    // The border follows the update's own waveform, so the frame around the
+    // image ends the refresh at the same level as the pixels beside it.
+    writeCommand(SSD1683_BORDER_WAVEFORM);
+    writeData(0x05);
+
     writeCommand(SSD1683_DRIVER_OUTPUT);
     writeData((EPD_HEIGHT - 1) % 256);  // 299 = 0x012B, low byte first
     writeData((EPD_HEIGHT - 1) / 256);
     writeData(0x00);  // scan forward, no interlace
-
-    writeCommand(SSD1683_BORDER_WAVEFORM);
-    writeData(0x01);
 
     // Selects the controller's built-in temperature sensor. The full-update
     // waveform below loads a temperature from it, which is what makes the
@@ -321,32 +336,47 @@ static bool bringUp(bool report) {
     return true;
 }
 
-// The refresh itself, split into the two phases it actually has. 0xF7 is the
-// full sequence: enable the clock and the analog supply, load the temperature
-// and the mode-1 waveform from OTP, drive the display, then disable the analog
-// supply and the clock again — so the panel is left electrically quiet without
-// a separate power-off command.
+// --- The update ---------------------------------------------------------------
 //
-// ACTIVATE returns as soon as the controller has taken the byte; the couple of
-// seconds of waveform that follows shows only as BUSY staying high. The window
-// is not free time for the caller, though: SCK and MOSI stay claimed until
-// busEnd(), so the radio cannot have the bus, and the panel is awake at high
-// voltage until panelSleep() — which is why waitUpdateFull() has to be reached
-// on every path out of a started refresh.
-static void startUpdateFull() {
-    writeCommand(SSD1683_UPDATE_CTRL1);
-    writeData(0x40);  // bypass the red plane as 0
-    writeData(0x00);  // single chip
+// One activation for the whole update, which is what both Waveshare's own
+// driver and GxEPD2 send. It releases BUSY in about 1.7 s.
+//
+// Display Update Control 2 can also run the steps separately — enable the
+// clock, load the temperature and the waveform, drive the panel, bring the
+// analog supply back down — and that does not work here. The drive step alone
+// is 0xC4, which sets no disable bits, so when the ink has finished moving the
+// clock and the analog supply are still running and the controller is still in
+// an update: BUSY never comes down and the wait can only ever expire. Do not
+// decompose this to find out where a refresh is spending its time; the answer
+// will be an artifact of the decomposition.
+//
+// _spec/lessons-learned/e-paper-panel-bring-up.md
+static const uint8_t UPDATE_FULL_SEQUENCE = 0xF7;
 
+// GxEPD2 quotes 1.2 s for a full refresh on this controller and the vendor SDK
+// measured 1.9 s here including both RAM writes. The waveform gets longer as
+// the panel gets colder, so the timeout is deliberately generous: it is here to
+// stop a dead panel hanging the receiver, not to bound a healthy one.
+static const uint32_t UPDATE_TIMEOUT_MS = 20000;
+
+// ACTIVATE returns as soon as the controller has taken the byte; the seconds of
+// waveform that follow show only as BUSY staying high. That window is not free
+// time for the caller: SCK and MOSI stay claimed until busEnd(), so the radio
+// cannot have the bus, and the panel is awake at high voltage until it is put
+// to sleep — which is why every path out of a started refresh has to reach
+// panelSleep() or abortAndSleep().
+static bool runUpdate() {
     writeCommand(SSD1683_UPDATE_CTRL2);
-    writeData(0xF7);
+    writeData(UPDATE_FULL_SEQUENCE);
     writeCommand(SSD1683_ACTIVATE);
-}
 
-// False if BUSY never came back down, which leaves the image on the panel
-// undefined — the refresh is over either way and the panel still has to sleep.
-static bool waitUpdateFull() {
-    return waitBusyLow(10000);
+    const uint32_t started = millis();
+    if (!waitBusyLow(UPDATE_TIMEOUT_MS)) {
+        return false;
+    }
+    Serial.printf("e-paper: update took %lu ms\n",
+                  (unsigned long)(millis() - started));
+    return true;
 }
 
 // The rule that destroys panels: this must run at the end of every refresh,
@@ -356,6 +386,24 @@ static bool waitUpdateFull() {
 static void panelSleep() {
     writeCommand(SSD1683_DEEP_SLEEP);
     writeData(0x01);
+}
+
+// The way out of a stalled update. A controller that believes it is mid-update
+// keeps the analog supply on and will not take another activation, so the panel
+// stays at the high voltage section 11 destroys it with for as long as the
+// firmware waits. RST is the one line that stops it regardless: pulling it low
+// drops the drive immediately, and the controller can then be reset and put to
+// sleep the ordinary way.
+static void abortAndSleep() {
+    digitalWrite(PIN_EPD_RST, LOW);
+    settleMs(10);
+    digitalWrite(PIN_EPD_RST, HIGH);
+    waitBusyLow(200);
+    settleMs(10);
+
+    writeCommand(SSD1683_SW_RESET);
+    waitBusyLow(500);
+    panelSleep();
 }
 
 // --- Drawing ------------------------------------------------------------------
@@ -447,7 +495,9 @@ bool epaperBegin() {
     return true;
 }
 
-bool epaperShowLines(const char *const *lines, uint8_t count) {
+// One refresh: power the rail, initialise, fill both RAM planes, run the update,
+// sleep the panel, unpower the rail.
+static bool refresh(const char *const *lines, uint8_t count) {
     if (!present || epaperMsUntilRefreshAllowed() != 0) {
         return false;
     }
@@ -475,27 +525,44 @@ bool epaperShowLines(const char *const *lines, uint8_t count) {
         return false;
     }
 
-    // Both RAM planes get the same image. The controller reaches the new frame
-    // from the previous one, and after a deep sleep the previous plane holds
-    // whatever survived — writing both makes the result depend on nothing but
-    // this frame.
-    writeFrame(SSD1683_WRITE_RAM_PREV);
+    // Both RAM planes get the same image. 0x24 is what the panel is about to
+    // show and 0x26 is what the controller treats as already on the glass;
+    // writing both leaves the two in agreement, so the next update starts from
+    // a true picture of the panel rather than from whatever the last one left
+    // behind. The window set in bringUp() covers both writes — the address
+    // counter restarts at the window origin on each RAM write command.
     writeFrame(SSD1683_WRITE_RAM_BW);
+    writeFrame(SSD1683_WRITE_RAM_PREV);
 
-    startUpdateFull();
-    const bool finished = waitUpdateFull();
+    const bool updated = runUpdate();
 
-    panelSleep();
+    if (updated) {
+        panelSleep();
+    } else {
+        abortAndSleep();
+    }
     busEnd();
     powerDown();
 
     last_refresh_ms = millis();
 
-    Serial.printf("e-paper: refreshed %u lines in %lu ms%s, panel asleep, "
+    if (!updated) {
+        Serial.printf("e-paper: the update never released BUSY within %lu ms — "
+                      "image may be incomplete; %lu ms total, panel asleep, "
+                      "rail off\n",
+                      (unsigned long)UPDATE_TIMEOUT_MS,
+                      (unsigned long)(last_refresh_ms - start));
+        return false;
+    }
+
+    Serial.printf("e-paper: refreshed %u lines in %lu ms, panel asleep, "
                   "rail off\n",
-                  count, (unsigned long)(last_refresh_ms - start),
-                  finished ? "" : " (BUSY timed out — image may be incomplete)");
-    return finished;
+                  count, (unsigned long)(last_refresh_ms - start));
+    return true;
+}
+
+bool epaperShowLines(const char *const *lines, uint8_t count) {
+    return refresh(lines, count);
 }
 
 // What a refresh costs, and why the interval is a power decision as much as a

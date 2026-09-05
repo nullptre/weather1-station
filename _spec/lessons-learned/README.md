@@ -13,3 +13,14 @@ tiers ([DS], [SRC], [COM], [MSR], [TBM]) are defined once, in
 | [`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md) | The radio and the SPI peripheral under it: `SPI.end()` vs. anomaly 195, EasyDMA's refusal to transmit from flash, and three CC1101 traps that fail silently. |
 | [`time-is-counted-in-ticks.md`](time-is-counted-in-ticks.md) | `micros()` steps in 976 µs on this core, and `delay(10)` guarantees 8.8 ms — so no datasheet wait may rest on it, and no printed µs figure means what it says. |
 | [`e-paper-panel-bring-up.md`](e-paper-panel-bring-up.md) | The panel needs 100 ms after reset and silently accepts writes before then, which is what made every refresh time out — plus why an SSD1683 update stays one activation, and the five rounds lost to debugging our own probe's artifacts. |
+
+## Measurement Logs
+
+Raw serial output and meter readings, kept as the evidence the files
+above cite. Conditions at the top, numbers at the bottom.
+
+| File | What was on the bench |
+|---|---|
+| [`rx-e-paper-and-cc1101-experiments.md`](rx-e-paper-and-cc1101-experiments.md) | Assembled receiver — CC1101 and e-paper both wired, panel on the permanent rail. 4.38 µA idle, and the reason there is no load switch. |
+| [`cc1101-0901-experimetns.md`](cc1101-0901-experimetns.md) | Transmitter with the radio only. 4.3 µA idle. |
+| [`sht45-0902-experimetns.md`](sht45-0902-experimetns.md) | Transmitter with the SHT45 on the permanent rail. 182 µA idle — the module's LDO and always-on LED, and the reason that rail is switched. |

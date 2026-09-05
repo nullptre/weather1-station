@@ -4,9 +4,10 @@ This is the pin-level map for the **receiver**. It is the assignment to
 build against; `hardware-architecture.md` §12 explains why the budget
 works out and §22 shows the same thing as a topology sketch.
 
-The budget is exactly full — 11 signals into 11 pads, zero spare — so
-changing one line here means finding another to give up, or moving to the
-XIAO nRF52840 Sense Plus (§12).
+The budget is 10 signals into 11 pads, so **D4 is spare**. One pad of
+slack, not a licence to spend it — §12 lists what it is deliberately not
+spent on. Beyond that the escape hatch is the XIAO nRF52840 Sense Plus
+(§12).
 
 Transmitters are not covered here — see
 [`transmitter-wiring.md`](transmitter-wiring.md). They use seven of the
@@ -28,11 +29,12 @@ Board held with USB-C at the top:
 ```
 
 D8/D9/D10 are locked to SPI by the hardware. The remaining eight pads
-are free choice, and eight signals need them, so the only decision is
-which pad carries which signal. The CC1101 takes the whole right column
-plus D2, which puts all three of its GPIO lines on the same pads a
-transmitter uses ([`transmitter-wiring.md`](transmitter-wiring.md)); the
-e-paper takes what is left of the left column.
+are free choice and seven signals need them, so the only decisions are
+which pad carries which signal and which one is left over. The CC1101
+takes the whole right column plus D2, which puts all three of its GPIO
+lines on the same pads a transmitter uses
+([`transmitter-wiring.md`](transmitter-wiring.md)); the e-paper takes
+what is left of the left column, and D4 falls out spare.
 
 ## Assignment
 
@@ -43,7 +45,7 @@ D0    P0.02      e-paper BUSY                    input
 D1    P0.03      e-paper RST                     output
 D2    P0.28      CC1101 GDO2  (carrier sense)    input, interrupt
 D3    P0.29      e-paper CS                      output
-D4    P0.04      e-paper rail switch             output, active LOW
+D4    P0.04      --- spare ---                   leave unconnected
 D5    P0.05      e-paper DC                      output
 D6    P1.11      CC1101 GDO0  (packet received)  input, interrupt
 D7    P1.12      CC1101 CSN                      output, active LOW
@@ -54,7 +56,7 @@ D10   P1.15      MOSI  -- CC1101 and e-paper     output
 
 CC1101 CSN, GDO0 and GDO2 sit on **the same pads as on a transmitter**
 (D7, D6 and D2), so the shared radio driver takes the same pin constants
-in both firmwares. The e-paper fills in around them: none of its five
+in both firmwares. The e-paper fills in around them: none of its four
 lines cares which pad it gets, so the radio's assignment is the one that
 gets to be fixed.
 
@@ -87,66 +89,47 @@ module before trusting them.
 
 | XIAO | E-paper | Colour | Note |
 |---|---|---|---|
-| *switched 3.3 V* | VCC | gray | through the load switch, below |
-| GND | GND | brown | permanently connected — only the positive side is switched |
-| D10 | DIN | blue | shared with CC1101 MOSI; **1 kΩ in series** |
-| D8 | CLK | yellow | shared with CC1101 SCK; **1 kΩ in series** |
+| 3V3 | VCC | gray | permanent rail, no switch — §11 |
+| GND | GND | brown | |
+| D10 | DIN | blue | shared with CC1101 MOSI |
+| D8 | CLK | yellow | shared with CC1101 SCK |
 | D3 | CS | orange | |
 | D5 | DC | green | |
-| D1 | RST | white | |
+| D1 | RST | white | **100 kΩ to GND**, below |
 | D0 | BUSY | purple | |
 
-The two series resistors go **only in the e-paper's branch**, not in the
-CC1101's. They limit how much charge the shared bus can inject into the
-unpowered panel — see *Back-powering* below.
+## The RST Pull-Down
 
-## The Load Switch
+One resistor, 100 kΩ, from the white RST wire to ground. It is the only
+part this display needs beyond the cable.
 
-A P-channel MOSFET as a high-side switch. The load is 8 mA at refresh, so
-almost any logic-level part will do — AO3401A, DMG2301L or similar.
-
-| MOSFET | Connect to |
-|---|---|
-| Source | 3.3 V rail (regulator output) |
-| Drain | e-paper VCC (gray wire) |
-| Gate | **D4**, plus a 100 kΩ resistor from gate up to 3.3 V |
-
-The pull-up resistor is the entire point of the arrangement:
+The panel is destroyed permanently if it is left powered and awake
+(§11), and it sits on the permanent rail, so something has to hold it
+harmless whenever firmware is not driving RST. nRF52840 pads reset to input
+with the buffer disconnected, so D1 floats through reset, through boot,
+in the bootloader, and on a board that has never been flashed. The
+pull-down makes every one of those states *reset*, and a controller in
+reset is not driving the panel.
 
 ``` text
-D4 state              Gate voltage    Switch    Panel
--------------------   ------------    ------    ---------
-floating (reset,      3.3 V, held     OFF       unpowered
-boot, MCU hung)       by the pull-up
-driven HIGH           3.3 V           OFF       unpowered
-driven LOW            0 V             ON        powered
+D1 state                            RST     Panel
+---------------------------------   -----   -------------------------
+floating (reset, boot, bootloader,  0 V     held in reset
+unflashed board, MCU hung)          by the pull-down
+driven LOW  (parked between         0 V     held in reset
+refreshes)
+driven HIGH (refresh in progress)   3.3 V   running
 ```
 
-Gate at the same voltage as source means Vgs = 0, which is off. So the
-panel is unpowered unless firmware deliberately asks for it, through
-reset, brownout and the whole of boot — which is the hardware backstop
-§11 wants for the rule that permanently destroys the panel.
-
-Two side effects of the 100 kΩ, both benign:
-
-- While the panel is powered, 33 µA flows through the resistor into the
-  GPIO sinking low. That happens only during a refresh, so it averages
-  ~0.33 µA against a ~191 µA load (§16.3).
-- The resistor slows the gate edge to tens of microseconds, which limits
-  inrush into the module's bulk capacitance. This is useful, not a
-  compromise.
-
-An integrated load-switch IC with an **enable-high** input and a
-pull-down resistor achieves the same default-off behaviour, with an
-active-high control line instead. Either is acceptable; the discrete
-P-FET is cheaper and has lower leakage.
+It costs 33 µA while RST is high, which is only the ~2 s a refresh
+takes: ~0.2 µA averaged against a ~191 µA load (§16.3).
 
 ## Power
 
 ``` text
 3 x AA  ->  3.3 V buck-boost regulator  -+-> XIAO 3V3 pin (pad 12)
                                          +-> CC1101 VCC
-                                         +-> P-FET source -> e-paper VCC
+                                         +-> e-paper VCC
 ```
 
 All grounds are common.
@@ -176,8 +159,12 @@ So a builder does not go looking for it:
   USB-C is the maintenance interface (§14).
 - **No pack-voltage divider.** A standalone battery alarm on the pack
   does that job independently (§12).
-- **No CC1101 power gate.** It sleeps on the `SPWD` strobe; there is no
-  pad left, and the watchdog is the backstop (§12).
+- **No CC1101 power gate.** It sleeps on the `SPWD` strobe, and the
+  4.38 µA idle measurement was taken with it wired and asleep in the
+  circuit — a gate would save nothing. The watchdog is the backstop
+  (§12).
+- **No switch on the e-paper rail.** Its VCC goes straight to 3V3; the
+  module draws nothing measurable with its controller asleep (§11).
 - **Nothing on the BAT pads.** The pack feeds the regulator, and the
   regulator feeds the 3V3 pin — see *Power* above for why BAT is unsafe
   here.
@@ -186,17 +173,13 @@ So a builder does not go looking for it:
 
 **Never call `Wire.begin()` on the receiver.** D4/D5 are the hardware I²C
 pads. There is no bus here, but a library that calls `Wire.begin()` would
-reconfigure the e-paper's rail switch and DC line out from under the
-firmware.
+reconfigure the e-paper's DC line out from under the firmware — and D4,
+being spare, gives no warning at all.
 
-**Back-powering through the shared bus.** A powered-down chip whose input
-pins are being driven will feed itself through its input protection
-diodes, and the load switch then saves nothing. CS, DC and RST are
-dedicated lines, so drive them low while the rail is off. SCK and MOSI
-**cannot** be held low — they are shared with the CC1101 and must toggle
-for radio traffic. Park them low whenever the SPI bus is idle, keep the
-1 kΩ series resistors in the panel's branch, and measure what still gets
-through. This is a bench question, not a calculation.
+**Two powered devices on one bus.** Unlike a switched panel, this one is
+live whenever the radio is talking, so **CS must be parked high** — the
+panel is deselected by default and only selected for its own traffic. A
+panel left selected reads the radio's bytes as commands.
 
 **Both devices are SPI mode 0**, so no mode switching between them. About
 4 MHz suits both.
@@ -205,17 +188,17 @@ through. This is a bench question, not a calculation.
 poll something — that is a milliamp-scale mistake against a microamp
 budget (§18).
 
-**Powering the panel is not the same as waking it.** After switching the
-rail on, let it settle, then pulse RST and run the full initialisation.
-Waking from panel sleep needs that re-initialisation anyway, which is why
-RST stays wired (§11).
+**Releasing RST is not the same as waking the panel.** Take RST high,
+let it settle, then pulse RST and run the full initialisation. A panel
+coming out of deep sleep needs that re-initialisation every time, which
+is why RST stays wired (§11).
 
 ## Where the Reasoning Lives
 
 | Question | Section |
 |---|---|
-| Why the budget is exactly full | `hardware-architecture.md` §12 |
-| Why the e-paper rail is switched | `hardware-architecture.md` §11 |
+| Why the budget works out, and what the spare pad is not for | `hardware-architecture.md` §12 |
+| Why the e-paper rail is not switched | `hardware-architecture.md` §11 |
 | Why GDO2 is wired | `hardware-architecture.md` §6 |
 | When and why the receiver transmits | `scheduling-protocol.md` |
 | Why there is no I²C bus | `hardware-architecture.md` §8 |

@@ -93,8 +93,8 @@ over native USB CDC, not UART1.
 Silkscreen labels and header order vary between CC1101 module vendors.
 **Match by name, not by position.**
 
-Nothing else shares this bus, so the receiver's 1 kΩ series resistors
-have no counterpart here. SPI mode 0, about 4 MHz.
+Nothing else shares this bus, so none of the receiver's shared-bus
+parking rules apply here. SPI mode 0, about 4 MHz.
 
 Driving the chip from this MCU has five traps that fail silently, three
 of them costing either the whole idle budget or the whole configuration:
@@ -251,7 +251,8 @@ So a builder does not go looking for it:
 - **No CC1101 power gate.** There is a spare pad for one, and it is still
   not worth it: the radio sleeps at 0.2 µA on the `SPWD` strobe, so a
   gate saves nothing in normal operation, and gating it would import the
-  back-powering rules that the e-paper's switch brings with it (§11). The
+  same back-powering rules the sensor rail already brings with it (see
+  *Gotchas*). The
   case it *would* cover — firmware never reaching `SPWD`, leaving the
   chip in IDLE at ~1.7 mA — is the watchdog's job (§12).
 - **No buttons, no status LED.** Nothing to look at outdoors, and every

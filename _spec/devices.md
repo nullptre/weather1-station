@@ -189,7 +189,7 @@ One receiver unit is used. Pin-level wiring for everything below is in
   - Same part as the transmitters (see above)
   - Receives and processes measurements
   - Stores calibration/configuration data
-  - GPIO budget is **exactly full**: 11 signals into 11 pads, zero spare
+  - GPIO budget is **nearly full**: 10 signals into 11 pads, one spare
     (see hardware-architecture.md §12)
 
 ### Radio Module
@@ -209,37 +209,32 @@ One receiver unit is used. Pin-level wiring for everything below is in
 
 **None.** The receiver measures nothing; every reading arrives over the
 radio link. It has no external I²C bus at all, which is what frees the
-two pads carrying the e-paper's rail switch and DC line.
+pad carrying the e-paper's DC line and the one spare pad in the budget.
 
 ### Display
 
 - **Waveshare 4.2-inch e-Paper display**
   - Board revision: Rev 2.2 (V2.1+ includes the level-shifting circuit)
   - Interface: SPI, shares SCK/MOSI with the CC1101
-  - Requires 5 dedicated GPIOs: CS, DC, RST, BUSY, and the rail switch
+  - Requires 4 dedicated GPIOs: CS, DC, RST and BUSY
   - Panel working voltage **3.3 V** — this is the component least
     tolerant of a sagging supply rail, and drives the regulator choice
-  - Standby < 0.017 mW (≈ 5 µA); refresh 26.4 mW (≈ 8 mA) for ≈ 3 s
+  - Refresh 26.4 mW (≈ 8 mA) for ≈ 3 s
+  - **Standby draws nothing this design can resolve.** The datasheet's
+    < 0.017 mW is the panel's own figure and says nothing about the
+    carrier board around it, but the whole receiver measures 4.38 µA
+    with this module permanently powered and its controller in deep
+    sleep — at or below what the bare XIAO draws alone
+    (lessons-learned/rx-e-paper-and-cc1101-experiments.md). So its VCC
+    goes straight to the 3.3 V rail and there is no load switch.
 
-- **Load switch on the display's 3.3 V rail**, driven by a GPIO
-  - The < 0.017 mW figure above is the *panel's*. The Waveshare carrier
-    board around it — controller, level shifters, boost circuitry — is
-    not covered by it, and boards of this class commonly draw tens of
-    microamps with no way to shut them down. Switching the rail makes
-    the question moot instead of answering it.
-  - It is also a hardware backstop for the sleep rule below: the panel
-    is destroyed permanently if firmware ever fails to sleep it.
-  - **Must default to off.** GPIOs reset floating, so a gate pull-up on
-    a discrete P-channel high-side FET (or a pull-down on an enable-high
-    load-switch IC) is what keeps the panel unpowered through reset,
-    brownout and boot.
-  - **Park every line into the panel low while the rail is off**, or it
-    back-powers itself through its input protection diodes and the
-    switch saves nothing. CS, DC and RST are dedicated and can be driven
-    low; SCK and MOSI are shared with the CC1101 and must toggle for
-    radio traffic, so park them low when the bus is idle and fit ~1 kΩ
-    series resistors in the panel's CLK and DIN branches.
-  - Not yet purchased or validated.
+- **100 kΩ resistor, e-paper RST to ground**
+  - The panel is destroyed permanently if left powered and awake, and it
+    is on the permanent rail, so RST must be held low whenever firmware
+    is not driving it: through reset and boot, in the bootloader, and on
+    a board that has never been flashed. A controller in reset is not
+    driving the panel.
+  - Costs 33 µA only while RST is high, which is the ~2 s of a refresh.
 
   ⚠️ **Handling rules — violating these permanently destroys the panel.**
   The firmware must send the sleep command after *every* refresh, keep
@@ -344,7 +339,7 @@ USB-C is plugged in. See hardware-architecture.md §16.1.
 | 433 MHz antenna | 3 | All radio modules |
 | Adafruit SHT45 (temperature/humidity) | 2 | Outdoor TX only |
 | Waveshare 4.2" e-Paper display Rev 2.2 | 1 | Receiver |
-| Load switch for the e-paper rail | 1 | Receiver |
+| 100 kΩ resistor, e-paper RST pull-down | 1 | Receiver |
 | Load switch for the sensor rail | 2 | Outdoor TX (1 each) |
 | Pack-voltage divider, 2 × 4.7 MΩ + 100 nF | 2 | Outdoor TX (1 each) |
 | TPS63900 3.3 V buck-boost regulator | 3 | All units |

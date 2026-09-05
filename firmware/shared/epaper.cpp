@@ -33,12 +33,10 @@
 static const uint8_t PIN_EPD_BUSY = D0;  // P0.02, input, HIGH while busy
 static const uint8_t PIN_EPD_RST  = D1;  // P0.03, output, active LOW
 static const uint8_t PIN_EPD_CS   = D3;  // P0.29, output, active LOW
-static const uint8_t PIN_EPD_RAIL = D4;  // P0.04, output, active LOW
 static const uint8_t PIN_EPD_DC   = D5;  // P0.05, output, LOW = command
 
 // Both devices on this bus are SPI mode 0 and about 4 MHz suits both
-// (_spec/receiver-wiring.md). The panel's branch carries 1 kOhm series
-// resistors, which is another reason not to push the clock higher.
+// (_spec/receiver-wiring.md).
 static const uint32_t EPD_SPI_HZ = 4000000;
 
 // --- SSD1683 commands ---------------------------------------------------------
@@ -141,7 +139,7 @@ static bool waitBusyLow(uint32_t timeout_ms) {
     return true;
 }
 
-// --- Bus and rail -------------------------------------------------------------
+// --- Bus and idle state -------------------------------------------------------
 //
 // The SPI peripheral is brought up per use and taken down with SPI.end(), for
 // the same reason the radio driver does it: this board's SPI object is SPIM3,
@@ -157,41 +155,35 @@ static void busEnd() {
     SPI.endTransaction();
     SPI.end();
 
-    // SCK and MOSI are the two lines into the panel that cannot be parked low
-    // permanently — they are shared with the radio. Low whenever the bus is
-    // idle is the most that can be done, and it is what limits the charge the
-    // unpowered panel can pull back through its input protection diodes.
+    // SPI.end() leaves SCK and MOSI undriven. Both are shared with the radio,
+    // so park them at a defined level rather than floating; the next user of
+    // the bus starts from a known state either way.
     pinMode(PIN_SPI_SCK, OUTPUT);
     digitalWrite(PIN_SPI_SCK, LOW);
     pinMode(PIN_SPI_MOSI, OUTPUT);
     digitalWrite(PIN_SPI_MOSI, LOW);
 }
 
-// The rail switch is a P-channel high-side FET with its gate pulled up to 3.3 V,
-// so the panel is unpowered whenever D4 is high or floating — through reset,
-// brownout and the whole of boot — and powered only while firmware holds D4 low
-// (_spec/receiver-wiring.md). Driving D4 on a board without the switch fitted
-// is harmless and simply does nothing.
-static void railOn() {
-    pinMode(PIN_EPD_RAIL, OUTPUT);
-    digitalWrite(PIN_EPD_RAIL, LOW);
-    settleMs(20);  // let the module's bulk capacitance charge through the gate RC
-}
-
-// Rail off, and every dedicated line into the panel driven low. Leaving any of
-// them high back-powers the panel through its input protection diodes, at which
-// point the load switch has saved nothing — which is the usual reason a load
-// switch turns out to have achieved nothing at all.
-static void powerDown() {
-    digitalWrite(PIN_EPD_RAIL, HIGH);
-
-    digitalWrite(PIN_EPD_CS, LOW);
+// The panel sits on the permanent 3.3 V rail, so between refreshes it is parked
+// rather than unpowered (_spec/hardware-architecture.md section 11). Two things
+// have to hold of that parked state:
+//
+//   - The panel must not be left driving. panelSleep() has already issued the
+//     deep-sleep command; RST held low on top of that is a second guarantee
+//     which does not depend on the controller having received anything. A
+//     pull-down on the same line extends it to the times firmware is not
+//     running at all (_spec/receiver-wiring.md, *The RST Pull-Down*).
+//   - The panel must ignore the shared bus. It stays powered while the radio
+//     uses SCK and MOSI, so CS is parked HIGH — deselected — and the panel
+//     cannot mistake radio traffic for commands.
+static void parkPanel() {
+    digitalWrite(PIN_EPD_CS, HIGH);
     digitalWrite(PIN_EPD_DC, LOW);
     digitalWrite(PIN_EPD_RST, LOW);
 
-    // BUSY is an input on this side, so it cannot back-power anything, but an
-    // input buffer looking at a floating pin is the one configuration that can
-    // draw real current on a microamp budget. Disconnect it.
+    // BUSY is an input on this side, and an input buffer looking at a floating
+    // pin is the one configuration that can draw real current on a microamp
+    // budget. Disconnect it.
     nrf_gpio_cfg_default(g_ADigitalPinMap[PIN_EPD_BUSY]);
 }
 
@@ -248,15 +240,14 @@ static void setRamWindowFullScreen() {
     writeData(0);
 }
 
-// Power the rail, reset the controller and load the configuration it loses
-// every time it is put to sleep. Returns false if BUSY never answered, which is
-// the only evidence available that a panel is attached at all.
+// Release the panel from its parked state, reset the controller and load the
+// configuration it loses every time it is put to sleep. Returns false if BUSY
+// never answered, which is the only evidence available that a panel is attached
+// at all.
 //
-// Powering the panel is not the same as waking it: a panel coming out of deep
-// sleep needs the hardware reset and the full initialisation below, every time.
+// A panel coming out of deep sleep needs the hardware reset and the full
+// initialisation below, every time — there is no cheaper way back.
 static bool bringUp(bool report) {
-    railOn();
-
     pinMode(PIN_EPD_BUSY, INPUT_PULLDOWN);  // an unwired pin then reads LOW, not noise
     pinMode(PIN_EPD_CS, OUTPUT);
     digitalWrite(PIN_EPD_CS, HIGH);
@@ -478,7 +469,7 @@ bool epaperBegin() {
     const bool answered = bringUp(true);
     panelSleep();
     busEnd();
-    powerDown();
+    parkPanel();
 
     if (!answered) {
         Serial.println("e-paper: not detected (BUSY never asserted) — display "
@@ -487,16 +478,16 @@ bool epaperBegin() {
     }
 
     present = true;
-    Serial.println("e-paper: BUSY D0, RST D1, CS D3, rail D4, DC D5");
-    Serial.printf("e-paper: SSD1683 %ux%u answered, asleep with its rail off; "
+    Serial.println("e-paper: BUSY D0, RST D1, CS D3, DC D5");
+    Serial.printf("e-paper: SSD1683 %ux%u answered, asleep and parked; "
                   "first refresh in %lu s\n",
                   EPD_WIDTH, EPD_HEIGHT,
                   (unsigned long)(epaperMsUntilRefreshAllowed() / 1000));
     return true;
 }
 
-// One refresh: power the rail, initialise, fill both RAM planes, run the update,
-// sleep the panel, unpower the rail.
+// One refresh: wake the panel, initialise, fill both RAM planes, run the update,
+// sleep the panel and park it again.
 static bool refresh(const char *const *lines, uint8_t count) {
     if (!present || epaperMsUntilRefreshAllowed() != 0) {
         return false;
@@ -521,7 +512,7 @@ static bool refresh(const char *const *lines, uint8_t count) {
         Serial.println("e-paper: BUSY stopped answering — refresh abandoned");
         panelSleep();
         busEnd();
-        powerDown();
+        parkPanel();
         present = false;
         return false;
     }
@@ -543,21 +534,21 @@ static bool refresh(const char *const *lines, uint8_t count) {
         abortAndSleep();
     }
     busEnd();
-    powerDown();
+    parkPanel();
 
     last_refresh_ms = millis();
 
     if (!updated) {
         Serial.printf("e-paper: the update never released BUSY within %lu ms — "
-                      "image may be incomplete; %lu ms total, panel asleep, "
-                      "rail off\n",
+                      "image may be incomplete; %lu ms total, panel asleep "
+                      "and parked\n",
                       (unsigned long)UPDATE_TIMEOUT_MS,
                       (unsigned long)(last_refresh_ms - start));
         return false;
     }
 
-    Serial.printf("e-paper: refreshed %u lines in %lu ms, panel asleep, "
-                  "rail off\n",
+    Serial.printf("e-paper: refreshed %u lines in %lu ms, panel asleep "
+                  "and parked\n",
                   count, (unsigned long)(last_refresh_ms - start));
     return true;
 }

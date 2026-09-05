@@ -9,9 +9,9 @@
 //
 // One question, and only one: does the vendor's unmodified code light this
 // panel on this wiring? Everything that could confuse the answer is left out.
-// No radio, no flash, no CPU sleep, no rail switching, no power measurement —
-// and no driver of ours. The panel's VCC is on the 3.3 V rail directly, the
-// P-FET of _spec/receiver-wiring.md is not fitted, and D4 is never touched.
+// No radio, no flash, no CPU sleep, no power measurement — and no driver of
+// ours. The panel's VCC is on the permanent 3.3 V rail, the same as the
+// receiver's (_spec/receiver-wiring.md).
 //
 // So a failure here has almost nothing left to be. It is the wiring, the
 // module, or the 3.3 V rail — not a command sequence we transcribed.
@@ -61,7 +61,7 @@ static void drawHelloWorld() {
 
     paint.DrawStringAt(30, 150, "BUSY D0  RST D1  CS D3  DC D5", &Font12, COLORED);
     paint.DrawStringAt(30, 166, "SCK D8  MOSI D10  (CC1101 CSN D7 high)", &Font12, COLORED);
-    paint.DrawStringAt(30, 182, "VCC on 3V3 directly, no rail switch", &Font12, COLORED);
+    paint.DrawStringAt(30, 182, "VCC on the permanent 3V3 rail", &Font12, COLORED);
 
     // Sharp edges and a curve, black and white both fully driven: if the update
     // ran to completion these are crisp, and if it did not they are the grey
@@ -95,7 +95,7 @@ void setup() {
     }
 
     Serial.println("e-paper hello world: Waveshare's own SDK, nothing else");
-    Serial.println("panel VCC wired to 3V3 directly; D4 (rail switch) unused");
+    Serial.println("panel VCC wired to the permanent 3V3 rail");
     Serial.printf("pins: BUSY %u, RST %u, CS %u, DC %u; CC1101 CSN %u parked high\n",
                   BUSY_PIN, RST_PIN, CS_PIN, DC_PIN, PIN_CC1101_CSN);
     Serial.printf("frame buffer %u bytes for %ux%u\n",

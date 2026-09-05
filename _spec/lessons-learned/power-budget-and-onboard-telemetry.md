@@ -536,7 +536,8 @@ which costs ~1 mA continuously.
 
 ## 7. System Idle Budget
 
-Firmware-controllable items are settled; the hardware items are not.
+Firmware-controllable items are settled, and so is the display. The
+regulator and the transmitters' sensors are not.
 
 | Item | Idle | Tier |
 |---|---:|---|
@@ -546,42 +547,57 @@ Firmware-controllable items are settled; the hardware items are not.
 | CC1101, power-down (`SPWD` strobe) | ~0.2 µA | [DS] |
 | LSM6DS3TR-C IMU, rail grounded (§4) | 0 | — |
 | MSM261D3526H1CPM mic, rail grounded (§4) | 0 | — |
-| Waveshare 4.2" e-paper module | **unknown**, gated off | [TBM] |
+| Waveshare 4.2" e-paper module, controller asleep | **~0** | [MSR] |
 | SHT45 / BMP390 idle (transmitters) | small, unconfirmed | [TBM] |
 | XIAO board leakage, back-fed 3V3 | ~0.4 µA | [MSR] |
 
 **A regulator of that class is ~10× everything else combined**, so with
 one fitted there is little value in measuring the rest precisely. With a
-nanoamp part the remaining rows *are* the idle budget — and once the
-e-paper module is switched off rather than trusted, what is left is
-essentially the MCU.
+nanoamp part the remaining rows *are* the idle budget — and every row
+below the regulator measures at or under its datasheet figure, so what
+is left is essentially the MCU.
 
 The three XIAO rows are confirmed together: MCU, flash and board leakage
 measure **4.55 µA** back-fed at the 3V3 pin, against 4.16 µA predicted
 from the two datasheet figures
 ([`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md)).
 
-### Two parts that will not sleep on their own
+### The e-paper module sleeps on its own — no load switch needed
 
-1. **The e-paper module.** The panel holds its image at zero power, but
-   the Waveshare carrier board is the usual offender — controller deep
-   sleep plus level shifters and boost circuitry, often tens of µA with
-   no power gating, and not covered by the panel's own standby figure.
-   [TBM] The architecture answers this with a **GPIO-driven load switch
-   on the module's rail** (`../hardware-architecture.md` §11), which
-   deletes the row from the budget instead of measuring it. Two details
-   decide whether such a switch achieves anything: it must default to
-   *off* through reset and boot, since GPIOs reset floating; and the SPI
-   and control lines must be driven low while the rail is off, or the
-   module back-powers itself through its input protection diodes.
-2. **The CC1101 needs an explicit `SPWD` strobe.** ~0.2 µA in
-   power-down; left idle after RX it is milliamps. It has no load switch
-   — the receiver's GPIO budget ran out (`../hardware-architecture.md`
-   §12) — so sleeping it is a firmware guarantee with the watchdog as
-   the only backstop. **The MCU's own SPI peripheral is a second, easily
-   missed half of the same job**: `SPI` is SPIM3, which keeps drawing
-   current after being disabled unless `SPI.end()` runs
-   ([`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md) §1).
+A carrier board of this kind is the usual suspect: controller deep sleep
+plus level shifters and boost circuitry, often tens of µA with no power
+gating, and not covered by the panel's own standby figure. **This one is
+not.** With the module permanently powered and its controller in deep
+sleep, the assembled receiver draws **4.38 µA** — below the 4.55 µA the
+XIAO draws by itself, so the module contributes less than this setup can
+resolve. [MSR] 2026-09-05,
+[`rx-e-paper-and-cc1101-experiments.md`](rx-e-paper-and-cc1101-experiments.md)
+
+**The generalisation is not "breakout boards are fine".**
+[`breakout-boards-are-not-their-chips.md`](breakout-boards-are-not-their-chips.md)
+is the opposite case: the SHT45 module really does draw ~190 µA around a
+0.4 µW die. The difference is what the board can be *told* to shut down.
+The SHT45's LDO and power LED answer to nothing; the e-paper's controller
+has a deep-sleep command and takes the rest of the carrier board with it.
+Look for the off switch before assuming there is none — and before
+assuming there is one.
+
+This is why the receiver has no load switch on that rail
+(`../hardware-architecture.md` §11). Two obligations remain, and neither
+is about current: the deep-sleep command at the end of every refresh,
+which is a panel-handling rule, and a pull-down on RST so the panel is
+held in reset whenever firmware is not driving that line.
+
+### The part that will not sleep on its own
+
+**The CC1101 needs an explicit `SPWD` strobe.** ~0.2 µA in power-down;
+left idle after RX it is milliamps. It has no load switch
+(`../hardware-architecture.md` §12), so sleeping it is a firmware
+guarantee with the watchdog as the only backstop. **The MCU's own SPI
+peripheral is a second, easily missed half of the same job**: `SPI` is
+SPIM3, which keeps drawing current after being disabled unless
+`SPI.end()` runs
+([`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md) §1).
 
 ---
 
@@ -597,6 +613,18 @@ from the two datasheet figures
   else is also driving are an artifact of the instrument, not of the
   board. [`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md)
   has the numbers and the series-Schottky workaround.
+- **A sub-microamp difference between runs is not evidence of a saving.**
+  The sleeping board measures **4.55 µA** bare and **4.38 µA** with the
+  CC1101 and the e-paper module both attached and asleep — *lower* with
+  more hardware on it, which is the wrong direction for the added parts
+  to explain. Within one session the number is steadier than that:
+  re-parking CS from low to high did not move it at all. So the spread
+  lives between sessions, in the meter, the contacts and the cell
+  voltage, and between firmwares in which pins are left floating, since
+  one undriven input buffer is worth a few tenths of a microamp on its
+  own. Read a sub-microamp improvement as *this costs nothing*, never as
+  *this saves something*, and do not quote a single reading to three
+  significant figures without the spread beside it.
 - **Average current is what drains the pack, not sleep current.** The
   ~10 µA goal is about the sleeping state, but a short expensive wake-up
   can dominate a long cheap sleep. `averageCurrentUa()` reports the
@@ -649,12 +677,6 @@ any framework upgrade.
 - [ ] Source a buck-boost regulator. Mandatory for the receiver on
       voltage range alone; for the transmitters the choice sets ~80 % of
       the budget (hardware-architecture.md §16.5).
-- [ ] Measure e-paper module idle current with its rail on, to learn what
-      the load switch is worth. Rail gating itself is decided
-      (hardware-architecture.md §11); this is confirmation, not a
-      decision input.
-- [ ] Measure the chosen load switch's own leakage with the rail off —
-      it is the only thing left between the panel and zero.
 - [ ] Measure the **Adafruit SHT45 module's** standby current with its
       rail up. Schematic arithmetic says ~130–190 µA, from an LDO and a
       power LED
@@ -666,20 +688,10 @@ any framework upgrade.
 - [ ] Check every other module for a power LED and an onboard regulator —
       CC1101 boards and whichever regulator breakout is sourced. One LED
       is 200× the radio's sleep current.
-- [ ] Measure awake and sleep current of the **assembled** receiver —
-      CC1101 and e-paper attached, on battery. The bare controller is
-      done: 4.55 µA idle, 1.3 mA active
-      ([`power-entry-into-the-xiao.md`](power-entry-into-the-xiao.md)).
 - [ ] Confirm DCC/DEC4 inductors on the XIAO schematic, then evaluate
       `DCDCEN` for the awake portion.
 - [ ] Compute the optimal sync interval once packet length and bitrate
       are fixed (§5 trade-off).
-- [ ] Measure board idle with the CC1101 attached. The experiment
-      firmware already strobes `SPWD` on every exit path and tears down
-      SPIM3 with `SPI.end()`
-      ([`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md)), so
-      what is left to learn is what the *module* adds around the chip —
-      expect ~0.2 µA if there is no power LED on it.
 - [ ] Measure idle current before/after grounding P1.08 and P1.10, to put
       a number on what the floating Sense rails were costing (§4).
 - [ ] Confirm the `Wire1` pull-ups sit on the switched `6D_PWR` net, not

@@ -18,10 +18,10 @@
 //      is too soon.
 //   2. The deep-sleep command at the end of every refresh, for the same reason.
 //      There is no way to leave the panel awake through this interface.
-//   3. The switched rail on D4 and the parking of CS, DC and RST. The panel is
-//      powered only for the ~2 s a refresh takes, and every line into it is
-//      driven low the rest of the time so it cannot back-power itself through
-//      its input protection diodes.
+//   3. Parking the panel between refreshes. It stays on the permanent 3.3 V
+//      rail, so RST is held low and CS parked high the rest of the time: the
+//      controller is not driving, and it cannot mistake the radio's traffic on
+//      the shared bus for commands.
 //
 // The panel shares SCK and MOSI with the CC1101, so the two must never be on
 // the bus at once. Both bring the SPI peripheral up per use and take it down
@@ -32,8 +32,8 @@
 // high, and the radio must be deselected before the panel drives the shared
 // clock.
 
-// Power the panel, reset it, run the SSD1683 initialisation and check that it
-// answers, then put it back to sleep with the rail off. Prints what it found.
+// Reset the panel, run the SSD1683 initialisation and check that it answers,
+// then put it back to sleep and park it. Prints what it found.
 //
 // Deliberately does not refresh: see epaperShowLines() for why the first
 // refresh has to wait 180 s after boot.
@@ -51,9 +51,8 @@ bool epaperPresent();
 uint32_t epaperMsUntilRefreshAllowed();
 
 // Draw up to 13 lines of text, up to 35 characters each, and refresh the panel:
-// power the rail, initialise, write the frame, run a full update, sleep the
-// panel, unpower the rail. Takes roughly two seconds, most of it waiting on
-// BUSY.
+// wake it, initialise, write the frame, run a full update, sleep the panel and
+// park it again. Takes roughly two seconds, most of it waiting on BUSY.
 //
 // Returns false without touching the panel when it is absent or when fewer
 // than 180 s have passed since the last refresh — which is the normal case for

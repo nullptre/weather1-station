@@ -153,4 +153,4 @@ receiver must not adopt it wholesale. It calls `SPI.begin()` and never
 [`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md)), it waits on BUSY
 forever with no timeout, it uses `delay()` for datasheet waits
 ([`time-is-counted-in-ticks.md`](time-is-counted-in-ticks.md)), and it knows
-nothing about the switched rail, the parked bus lines or the 180 s rule.
+nothing about parking the panel between refreshes or the 180 s rule.

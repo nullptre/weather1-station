@@ -16,11 +16,11 @@
 >     recommendation, not a validated choice — availability and
 >     real-world standby current are both unverified. §16.5 sets out what
 >     each device actually requires and where a cheaper part is fine.
-> 2.  **GPIO budget is exactly full (§12).** 11 signals, 11 pads, zero
->     spare. The pin-level assignment lives in
->     [`receiver-wiring.md`](receiver-wiring.md); adding any signal means
->     giving one up, or moving to the Sense Plus. The transmitters have
->     room and their map is in
+> 2.  **GPIO budget has one spare pad (§12).** 10 signals into 11 pads.
+>     The pin-level assignment lives in
+>     [`receiver-wiring.md`](receiver-wiring.md); a second new signal
+>     means giving one up, or moving to the Sense Plus. The transmitters
+>     have room and their map is in
 >     [`transmitter-wiring.md`](transmitter-wiring.md).
 > 3.  **433 MHz duty-cycle limits (§20)** have not been checked against
 >     local regulations.
@@ -183,8 +183,8 @@ The receiver consists of:
 -   Seeed Studio XIAO nRF52840 Sense.
 -   CC1101 radio module (433 MHz), with **both GDO0 and GDO2** wired
     (§6).
--   Waveshare 4.2-inch e-paper display on a **switched 3.3 V rail**
-    (§11).
+-   Waveshare 4.2-inch e-paper display on the permanent 3.3 V rail, with
+    a pull-down on RST (§11).
 -   3 × AA battery supply.
 -   Appropriate 3.3 V power regulation (see §16 — this is currently an
     open item, not a solved one).
@@ -198,8 +198,9 @@ radio link. Temperature and humidity differ between the two outdoor
 sites and are measured there; pressure is a whole-locality quantity and
 is measured once, at the indoor transmitter (§10, §19).
 
-Keeping the receiver sensor-free is what frees the two pads that now
-carry the e-paper's rail switch and DC line (§12).
+Keeping the receiver sensor-free is what frees the two I²C pads: one
+carries the e-paper's DC line, and the other is the GPIO budget's only
+spare (§12).
 
 ## 5. SPI Bus
 
@@ -543,8 +544,9 @@ Violating them causes **permanent, unrepairable** panel damage:
     refresh.** Leaving it powered and awake holds the panel at high
     voltage and will damage the diaphragm. The firmware must issue the
     deep-sleep command at the end of every update, without exception.
-    The switched rail below is a second line of defence, not a
-    replacement for it.
+    Parking RST low between refreshes, and the pull-down that holds it
+    there when firmware is not running, are a second line of defence
+    below — not a replacement for it.
 -   **Minimum interval between refreshes is 180 s.** This directly
     constrains the receive schedule: with every transmitter reporting
     every 5 minutes, the receiver must **coalesce a whole cycle's
@@ -565,50 +567,56 @@ and later include a level-shifting circuit and tolerate 3.3 V or 5 V
 logic. This is the component with the least tolerance for a sagging
 supply rail, and it is the binding constraint in §16.
 
-### Switched Rail
+### Permanent Rail, Parked Panel
 
-The module's 3.3 V supply runs through a **load switch driven by a
-GPIO** (§12). Two reasons, in order of weight:
+The module's 3.3 V supply comes straight off the regulator. **There is
+no load switch**, and there does not need to be: the whole receiver —
+sleeping MCU, CC1101 in power-down, and this module permanently powered
+with its controller in deep sleep — idles at **4.38 µA**
+(`lessons-learned/rx-e-paper-and-cc1101-experiments.md`). That is below
+the 4.55 µA a bare XIAO draws on its own
+(`lessons-learned/power-entry-into-the-xiao.md`), so the carrier board
+around the panel — controller, level shifters, boost circuitry — adds
+nothing this design can resolve. The deep-sleep command takes the whole
+module down, not just the panel.
 
-**The module's standby current is unknown and potentially large.** The
-< 0.017 mW quoted above is the *panel's* figure. The Waveshare carrier
-board around it — controller, level shifters, boost circuitry — is not
-covered by that number, and boards of this class commonly draw tens of
-microamps with no means of shutting them down
-(`lessons-learned/power-budget-and-onboard-telemetry.md` §7). Against a
-receiver that idles at ~4.5 µA (§16.3), that would be the largest
-consumer in the device. Switching the rail makes the question moot
-instead of answering it.
+**Why not gate the rail anyway, to be safe?** A load switch here spends
+a GPIO — §12 has exactly one to spare — plus a P-FET and its gate
+pull-up, to delete a budget row that already measures zero. It also
+brings obligations of its own: every line into an unpowered panel has to
+be driven low, or the module back-powers itself through its input
+protection diodes and the switch saves nothing. That means series
+resistors in the shared CLK and DIN branches, which the radio also uses,
+and a parking rule on the SPI bus. Real cost, no measurable saving.
 
-**It is a hardware backstop for the sleep rule.** The first mandatory
-rule above destroys the panel permanently if the firmware ever fails to
-issue the deep-sleep command. A switched rail turns that guarantee from
-firmware-only into hardware.
+**A pull-down on RST buys the one thing a switch would be worth.** A
+switch defaulting to *off* would make the first mandatory rule above —
+the one that destroys the panel if it is ever left awake — a hardware
+guarantee rather than a firmware one, and it would hold through reset,
+brownout and boot. A **100 kΩ resistor from the panel's RST line to
+ground** gives the same guarantee with one part instead of three:
+whenever the MCU is not driving RST, the controller is held in reset and
+cannot be driving the panel. It covers exactly the cases firmware cannot
+— a board sitting in the bootloader, an unflashed unit, a hung MCU
+between the watchdog's bite and the next boot — for ~0.2 µA on average,
+because RST is only high during the ~2 s of a refresh.
 
-Requirements on the switch:
+Firmware carries the rest of the rule:
 
--   **Default off.** GPIOs reset to a floating, undriven state, so the
-    switch has to read that as *off*: a gate pull-up on a discrete
-    P-channel high-side FET, or a pull-down on an enable-high load-switch
-    IC. The panel is then unpowered through reset, brownout and the whole
-    of boot, and only firmware powers it deliberately. The P-FET
-    arrangement is the simpler and lower-leakage of the two, and makes
-    the control line active-low.
--   **Park every line into the panel low while the rail is off**, or it
-    back-powers itself through its input protection diodes and the switch
-    saves nothing. This is the usual reason a load switch turns out to
-    have achieved nothing. CS, DC and RST are dedicated lines and can
-    simply be driven low. **SCK and MOSI cannot**: they are shared with
-    the CC1101 and must toggle whenever the radio is used. For those,
-    park them low whenever the SPI bus is idle, and fit ~1 kΩ series
-    resistors in the panel's CLK and DIN branches to limit what the clamp
-    diodes can inject during radio traffic. The bus is slow and short, so
-    the resistors cost nothing electrically. How much charge still gets
-    through is a bench measurement, not a calculation.
+-   The deep-sleep command is issued at the end of every refresh, on
+    every path including the failure ones.
+-   **RST is held low between refreshes**, so a parked panel is in reset
+    and not merely asleep. It is also the way out of a stalled update:
+    RST low drops the drive immediately, whatever the controller
+    believes it is doing.
+-   **CS is parked high.** The panel stays powered while the radio uses
+    the shared SCK and MOSI, so it has to be deselected or it will read
+    the radio's traffic as commands. This is the one discipline the
+    permanent rail adds rather than removes.
 
-Cold-starting the panel on every refresh costs no extra firmware: waking
-from panel sleep already requires a full re-initialisation, which is why
-RST stays wired.
+Waking still costs a full re-initialisation, which is why RST stays
+wired: a panel coming out of deep sleep needs the hardware reset and the
+whole init sequence, every time.
 
 ## 12. GPIO Budget
 
@@ -629,13 +637,12 @@ The receiver requires:
 -   E-paper DC.
 -   E-paper RST.
 -   E-paper BUSY.
--   E-paper rail switch (§11).
 -   CC1101 CS.
 -   CC1101 GDO0.
 -   CC1101 GDO2.
 
-That is 11 signals against exactly 11 available pads. The budget
-balances, with **zero spare pins**. Concretely:
+That is 10 signals against 11 available pads, leaving **one spare**.
+Concretely:
 
 ``` text
 Pad   nRF52840   Fixed function      Assigned to
@@ -655,39 +662,37 @@ D10   P1.15      SPI MOSI            CC1101 + e-paper
 
 Only D8/D9/D10 are fixed by peripheral hardware. The receiver has no
 I²C bus, so D4/D5 are ordinary GPIO here — leaving **eight free-choice
-pads for the eight remaining signals**: e-paper CS, DC, RST, BUSY and
-rail switch; CC1101 CS, GDO0 and GDO2. It fits exactly.
+pads for seven remaining signals**: e-paper CS, DC, RST and BUSY;
+CC1101 CS, GDO0 and GDO2. One pad is left over.
 
 Using D4--D7 as plain GPIO is safe: D4/D5 carry no bus in this device,
 and the serial console runs over native USB CDC rather than hardware
 UART1, so nothing else needs D6/D7.
 
-One note for whoever freezes the assignment: the pad chosen for the
-e-paper rail switch stays floating through reset and boot, so the
-switch's default-off pull resistor is what holds the panel unpowered
-during that window (§11). Every pad above satisfies this — nRF52840
-GPIOs all reset to input with the buffer disconnected — so it constrains
-nothing, but it must not be forgotten when the schematic is drawn.
+One note for whoever freezes the assignment: nRF52840 GPIOs all reset to
+input with the buffer disconnected, so **every line into the panel
+floats through reset and boot**. That is why RST carries a pull-down to
+ground (§11) — it is the only line whose floating state can destroy
+something.
 
-**Consequences of having no spare pins:**
+**What the spare pad is not spent on:**
 
--   There is no pin left to **power-gate the CC1101**. It must be shut
-    down with its own `SPWD` strobe, which is a firmware responsibility
-    rather than a hardware guarantee. Acceptable: its sleep current is
-    0.2 µA, and the failure mode — a hung MCU leaving the radio in RX at
-    ~15 mA, flattening the pack in about a week — is covered well enough
-    by the watchdog. The e-paper module, whose standby is both larger
-    and unmeasured, gets the switch instead (§11).
--   There is no pin for an external status LED or a button. The display
-    itself reports device state, and USB-C is the maintenance interface
-    (§13, §14).
--   There is no pin for a **pack-voltage divider**, so the receiver
-    cannot gauge its own battery: `analogReadVDD()` reads the *regulated*
-    3V3 rail, which stays flat until the pack is nearly gone
+-   **Power-gating the CC1101.** It is shut down with its own `SPWD`
+    strobe, a firmware responsibility rather than a hardware guarantee,
+    and a switch would buy nothing measurable: the 4.38 µA idle figure
+    in §11 was taken with this radio wired and asleep in the circuit. The
+    failure mode a gate would cover — a hung MCU leaving the radio in RX
+    at ~15 mA, flattening the pack in about a week — is covered well
+    enough by the watchdog.
+-   **An external status LED or a button.** The display itself reports
+    device state, and USB-C is the maintenance interface (§13, §14).
+-   **A pack-voltage divider.** The receiver cannot gauge its own
+    battery: `analogReadVDD()` reads the *regulated* 3V3 rail, which
+    stays flat until the pack is nearly gone
     (`lessons-learned/power-budget-and-onboard-telemetry.md` §6). This is
     deliberate. A standalone battery-monitor-and-alarm device clipped to
     the pack does the same job independently of the firmware, for less
-    than the pad is worth here.
+    than a pad and a pair of resistors are worth here.
 -   Battery voltage sensing does **not** consume a pad in any case: the
     board's own divider is on the internal P0.31 (`PIN_VBAT`) with enable
     on P0.14. It sits on the BAT charger node, which this design does not
@@ -706,8 +711,8 @@ The important optimization is bus sharing:
     Giving each device its own SCK and MOSI would require 13 pins
     against 11 available.
 -   **I²C:** none on the receiver. Moving every sensor onto a
-    transmitter is what freed the two pads that now carry the e-paper's
-    rail switch and DC line (§4, §8).
+    transmitter is what freed D4 and D5 — one of which carries the
+    e-paper's DC line, the other being the budget's only spare (§4, §8).
 
 Without the shared SPI bus, the XIAO would not have enough pins.
 
@@ -897,17 +902,20 @@ E-paper refresh      8 mA x 3 s per 300 s          ~80 µA   <-- second
 idle   nRF52840 System ON, full RAM retention      ~3.2 µA
        P25Q16H flash in deep power-down            ~1.0 µA
        CC1101 SLEEP state                          ~0.2 µA
-       e-paper module, rail switched off (§11)        0
-       load-switch leakage                        ~0.1 µA   unmeasured
+       e-paper module, controller asleep (§11)         0    below resolution
                                                   ---------
-                                                  ~4.5 µA
+       whole board, measured                       4.38 µA
                                                  ----------
 load on the 3.3 V rail                            ~191 µA
 ```
 
-**Idle is almost entirely the MCU.** With no sensor on the board and the
-panel's rail switched off while it sleeps, nothing else in the receiver
-draws meaningfully between refreshes.
+**Idle is almost entirely the MCU.** The 4.38 µA is measured with the
+whole receiver assembled — radio and panel both wired and both asleep
+(`lessons-learned/rx-e-paper-and-cc1101-experiments.md`) — and it lands
+on the datasheet sum for the XIAO alone. With no sensor on the board,
+nothing else draws meaningfully between refreshes. Do not chase the
+last tenth of a microamp here — this measurement does not resolve one
+(`lessons-learned/power-budget-and-onboard-telemetry.md` §8).
 
 The regulator's own quiescent current does **not** belong in that
 column: it is drawn at VIN, on the other side of the converter, and adds
@@ -1307,8 +1315,8 @@ Indoor        BMP390 (optional)   0x77      planned, not built
 
 **GPIO is not tight on a transmitter.** SCK/MISO/MOSI and SDA/SCL take
 five fixed pads, CC1101 CS and GDO0 take two free-choice pads, and four
-free-choice pads are left over. Two are already spent, on the things a
-receiver has no pad for: the sensor rail switch §8 requires, and a
+free-choice pads are left over. Two are already spent, on the things the
+receiver does not carry: the sensor rail switch §8 requires, and a
 divider that lets the unit report its own pack voltage (§20) — which
 `analogReadVDD()` cannot do, because it reads the regulated rail. Two
 remain, which is why sensors can still be added without revisiting the
@@ -1529,8 +1537,7 @@ shared by `rx` and `tx`.
 
 What connects to what, in shape. **Which pad carries which signal is in
 [`receiver-wiring.md`](receiver-wiring.md)**, along with the
-connector-level tables, the load-switch circuit and the assembly
-gotchas.
+connector-level tables and the assembly gotchas.
 
 ``` text
                     3 × AA
@@ -1540,10 +1547,7 @@ gotchas.
           +------------+------------+
           |            |            |
           v            v            v
-       nRF52840      CC1101    load switch ----> e-paper VCC
-          |                         ^
-          |                         |  rail enable, default OFF
-          +---- GPIO ---------------+
+       nRF52840      CC1101      e-paper VCC
           |
           +---- SPI SCK  -------- CC1101
           |                    \-- e-paper
@@ -1559,7 +1563,7 @@ gotchas.
           |
           +---- GPIO ------------ e-paper CS
           +---- GPIO ------------ e-paper DC
-          +---- GPIO ------------ e-paper RST
+          +---- GPIO ------------ e-paper RST   100 kΩ to GND (§11)
           +---- GPIO <----------- e-paper BUSY
           |
           +---- USB-C ------------ development
@@ -1577,13 +1581,13 @@ buttons, everything it shows arrives over the air.
 -   **Controller:** Seeed Studio XIAO nRF52840 Sense.
 -   **Radio:** CC1101 over shared SPI, with GDO0 (packet received) and
     GDO2 (carrier sense) both wired (§6).
--   **Display:** Waveshare 4.2-inch e-paper over shared SPI on a
-    GPIO-switched rail, with the mandatory sleep/180 s/24 h handling
-    rules of §11.
+-   **Display:** Waveshare 4.2-inch e-paper over shared SPI on the
+    permanent rail, with the mandatory sleep/180 s/24 h handling rules
+    of §11.
 -   **Sensors:** none. Temperature and humidity come from the two
     outdoor transmitters; pressure will come from the indoor
     transmitter once it is built (§19).
--   **GPIO:** 11 signals into 11 pads, zero spare (§12).
+-   **GPIO:** 10 signals into 11 pads, one spare (§12).
 -   **User interface:** No physical buttons.
 -   **Configuration/calibration:** USB-C.
 -   **Power:** 3 × AA batteries through a wide-input buck-boost

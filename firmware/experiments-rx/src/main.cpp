@@ -29,10 +29,9 @@
 //   The flash chip and the two Sense chips stay out of the way, so the sleeping
 //   board's idle current can be measured with everything attached.
 //
-// There is no I2C bus here and there must not be: D4 and D5 are the hardware
-// I2C pads and now carry the panel's rail switch and DC line, so a
-// Wire.begin() anywhere in this build would reconfigure them out from under the
-// display driver (_spec/receiver-wiring.md).
+// There is no I2C bus here and there must not be: D5 is a hardware I2C pad and
+// carries the panel's DC line, so a Wire.begin() anywhere in this build would
+// reconfigure it out from under the display driver (_spec/receiver-wiring.md).
 //
 // "Asleep" here is the nRF52840's System ON low-power mode: the CPU is halted
 // with a WFE instruction and only the 32.768 kHz RTC keeps ticking so it can be
@@ -267,9 +266,9 @@ void setup() {
     // driving the clock and data lines they share.
     cc1101Begin();
 
-    // Power the panel, reset it, prove it answers, and put it back to sleep
-    // with its rail off. It draws nothing between refreshes and keeps whatever
-    // image it was last given, so there is nothing to draw here.
+    // Reset the panel, prove it answers, and put it back to sleep. It draws
+    // nothing measurable between refreshes and keeps whatever image it was
+    // last given, so there is nothing to draw here.
     epaperBegin();
 
     setLed(false, false, false);  // boot done, LED off

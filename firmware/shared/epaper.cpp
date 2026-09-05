@@ -321,11 +321,19 @@ static bool bringUp(bool report) {
     return true;
 }
 
-// The refresh itself. 0xF7 is the full sequence: enable the clock and the
-// analog supply, load the temperature and the mode-1 waveform from OTP, drive
-// the display, then disable the analog supply and the clock again — so the
-// panel is left electrically quiet without a separate power-off command.
-static bool updateFull() {
+// The refresh itself, split into the two phases it actually has. 0xF7 is the
+// full sequence: enable the clock and the analog supply, load the temperature
+// and the mode-1 waveform from OTP, drive the display, then disable the analog
+// supply and the clock again — so the panel is left electrically quiet without
+// a separate power-off command.
+//
+// ACTIVATE returns as soon as the controller has taken the byte; the couple of
+// seconds of waveform that follows shows only as BUSY staying high. The window
+// is not free time for the caller, though: SCK and MOSI stay claimed until
+// busEnd(), so the radio cannot have the bus, and the panel is awake at high
+// voltage until panelSleep() — which is why waitUpdateFull() has to be reached
+// on every path out of a started refresh.
+static void startUpdateFull() {
     writeCommand(SSD1683_UPDATE_CTRL1);
     writeData(0x40);  // bypass the red plane as 0
     writeData(0x00);  // single chip
@@ -333,7 +341,11 @@ static bool updateFull() {
     writeCommand(SSD1683_UPDATE_CTRL2);
     writeData(0xF7);
     writeCommand(SSD1683_ACTIVATE);
+}
 
+// False if BUSY never came back down, which leaves the image on the panel
+// undefined — the refresh is over either way and the panel still has to sleep.
+static bool waitUpdateFull() {
     return waitBusyLow(10000);
 }
 
@@ -470,7 +482,8 @@ bool epaperShowLines(const char *const *lines, uint8_t count) {
     writeFrame(SSD1683_WRITE_RAM_PREV);
     writeFrame(SSD1683_WRITE_RAM_BW);
 
-    const bool finished = updateFull();
+    startUpdateFull();
+    const bool finished = waitUpdateFull();
 
     panelSleep();
     busEnd();

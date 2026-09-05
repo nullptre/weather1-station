@@ -6,7 +6,7 @@
 //
 // Receiver-only: the panel is the receiver's whole user interface, and a
 // transmitter has none (_spec/receiver-wiring.md). 400 x 300 pixels, black and
-// white, driven straight over SPI with a 14 x 20 bitmap font (font.h) — no
+// white, driven straight over SPI with an 11 x 16 bitmap font (font.h) — no
 // graphics library.
 //
 // The module owns three things a caller must not have to remember:
@@ -50,7 +50,7 @@ bool epaperPresent();
 // across a reset too.
 uint32_t epaperMsUntilRefreshAllowed();
 
-// Draw up to 12 lines of text, up to 27 characters each, and refresh the panel:
+// Draw up to 13 lines of text, up to 35 characters each, and refresh the panel:
 // power the rail, initialise, write the frame, run a full update, sleep the
 // panel, unpower the rail. Takes roughly two seconds, most of it waiting on
 // BUSY.

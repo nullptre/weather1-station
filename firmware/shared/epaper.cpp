@@ -74,16 +74,22 @@ static const uint16_t ROW_BYTES  = EPD_WIDTH / 8;  // 50
 // _spec/lessons-learned/cc1101-over-nrf52840-spi.md section 2.
 static uint8_t frame[ROW_BYTES * EPD_HEIGHT];
 
-// The font cell carries its own side bearings, so characters tile at exactly
-// the cell width with nothing added between them; only the rows get leading.
-// That gives 27 columns across 400 px and 12 rows down 300 px, and the margins
-// are what is left over, split evenly: 11 px each side, 6 px top and bottom.
-static const uint16_t MARGIN_X  = 11;
+// Characters advance by exactly the cell width. The font is drawn tight to its
+// cell — M, W and w reach both edges — so this is as close as they go without
+// clipping, and two of those three side by side is the only pair that touches.
+//
+// The rows get leading instead, because they can afford it: no glyph uses the
+// cell's first or last row except the underscore, so 6 px of nominal leading is
+// more like 9 px of clear space between one line's ink and the next.
+//
+// That gives 35 columns across 400 px and 13 rows down 300 px, with the margins
+// what is left over: 7 px each side, 6 px at the top.
+static const uint16_t MARGIN_X  = 7;
 static const uint16_t MARGIN_Y  = 6;
-static const uint16_t COL_W     = FONT_WIDTH;        // the bearings are in the cell
-static const uint16_t LINE_H    = FONT_HEIGHT + 4;   // 20 px cell + 4 px leading
-static const uint8_t  MAX_COLS  = (EPD_WIDTH - 2 * MARGIN_X) / COL_W;    // 27
-static const uint8_t  MAX_LINES = (EPD_HEIGHT - MARGIN_Y) / LINE_H;      // 12
+static const uint16_t COL_W     = FONT_WIDTH;        // the cell is the advance
+static const uint16_t LINE_H    = FONT_HEIGHT + 6;   // 16 px cell + 6 px leading
+static const uint8_t  MAX_COLS  = (EPD_WIDTH - 2 * MARGIN_X) / COL_W;    // 35
+static const uint8_t  MAX_LINES = (EPD_HEIGHT - MARGIN_Y) / LINE_H;      // 13
 
 // The manufacturer's minimum interval between refreshes. Violating it destroys
 // the panel permanently (_spec/hardware-architecture.md section 11), which is
@@ -415,7 +421,8 @@ static void drawBlackRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
 // same time and looks worse at every stroke: the glyph still has only 40 pixels
 // of shape, so each stem is a bar two pixels thick and each diagonal a staircase
 // of squares. The panel has 400x300 real pixels and the only way to spend them
-// on legibility is a font with that much detail to give.
+// on legibility is a font with that much detail to give — and a font drawn at
+// its own size costs fewer of them per character than one blown up to match.
 //
 // The whole cell is walked, including the rows and columns that are blank in
 // most glyphs. The outer columns are the side bearings that keep neighbouring
@@ -427,7 +434,7 @@ static void drawChar(uint16_t x, uint16_t y, char c) {
         c = '?';
     }
     const uint8_t *glyph =
-        &FONT_COURIER_14X20[(uint8_t)(c - FONT_FIRST) * FONT_ROW_BYTES * FONT_HEIGHT];
+        &FONT_COURIER_11X16[(uint8_t)(c - FONT_FIRST) * FONT_ROW_BYTES * FONT_HEIGHT];
     for (uint8_t row = 0; row < FONT_HEIGHT; row++) {
         const uint8_t *bits = &glyph[row * FONT_ROW_BYTES];
         for (uint8_t col = 0; col < FONT_WIDTH; col++) {
@@ -505,7 +512,7 @@ static bool refresh(const char *const *lines, uint8_t count) {
     if (count > 1) {
         // A rule under the heading, centred in the leading between the first
         // cell and the second so it touches neither, descenders included.
-        drawBlackRect(MARGIN_X, MARGIN_Y + FONT_HEIGHT + 1,
+        drawBlackRect(MARGIN_X, MARGIN_Y + FONT_HEIGHT + 2,
                       EPD_WIDTH - 2 * MARGIN_X, 2);
     }
 

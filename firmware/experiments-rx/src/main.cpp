@@ -130,9 +130,10 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
     memcpy(stats.packet_head, rx.payload, stats.packet_head_len);
 }
 
-// The panel is 27 characters wide and 12 lines tall in the font the display
-// driver carries, so every line below is composed to fit rather than trimmed to
-// fit, and there are exactly as many of them as there are rows.
+// The panel is 35 characters wide in the font the display driver carries, so
+// every line below is composed to fit rather than trimmed to fit. The width is
+// spent on separating the fields inside a line rather than on longer text: a
+// reading is easier to find by its own column than by reading along the row.
 static void updateDisplay(uint32_t cycle) {
     // epaperShowLines() enforces the refresh interval itself and would simply
     // decline; asking first only avoids composing a scene fifteen cycles out of
@@ -141,16 +142,16 @@ static void updateDisplay(uint32_t cycle) {
         return;
     }
 
-    static char text[12][28];
+    static char text[12][36];
     const char *lines[12];
 
     const uint16_t mv       = readVddMillivolts();
     const int16_t  deci_c   = (int16_t)(readDieTemperatureC() * 10.0f);
     const uint32_t up_s     = millis() / 1000;
 
-    snprintf(text[0], sizeof(text[0]), "RX EXPERIMENT  cycle %lu",
+    snprintf(text[0], sizeof(text[0]), "RX EXPERIMENT      cycle %lu",
              (unsigned long)cycle);
-    snprintf(text[1], sizeof(text[1]), "windows %lu  heard %lu",
+    snprintf(text[1], sizeof(text[1]), "windows %lu      heard %lu",
              (unsigned long)stats.windows, (unsigned long)stats.heard);
     if (stats.have_noise) {
         snprintf(text[2], sizeof(text[2]), "noise floor %d dBm", stats.noise_dbm);
@@ -161,7 +162,7 @@ static void updateDisplay(uint32_t cycle) {
     if (stats.have_packet) {
         snprintf(text[3], sizeof(text[3]), "last packet in cycle %lu",
                  (unsigned long)stats.packet_cycle);
-        snprintf(text[4], sizeof(text[4]), " %u B  CRC %s  LQI %u",
+        snprintf(text[4], sizeof(text[4]), " %u B    CRC %s    LQI %u",
                  stats.packet_len, stats.packet_crc_ok ? "ok" : "BAD",
                  stats.packet_lqi);
         snprintf(text[5], sizeof(text[5]), " RSSI %d dBm", stats.packet_rssi);
@@ -188,10 +189,10 @@ static void updateDisplay(uint32_t cycle) {
         text[7][0] = '\0';
     }
 
-    snprintf(text[8], sizeof(text[8]), "rail %u.%03u V   die %d.%u C",
+    snprintf(text[8], sizeof(text[8]), "rail %u.%03u V      die %d.%u C",
              mv / 1000, mv % 1000, deci_c / 10,
              (unsigned)(deci_c < 0 ? -deci_c : deci_c) % 10);
-    snprintf(text[9], sizeof(text[9]), "vdd min %u  max %u mV",
+    snprintf(text[9], sizeof(text[9]), "vdd min %u     max %u mV",
              vddMinMillivolts(), vddMaxMillivolts());
     snprintf(text[10], sizeof(text[10]), "up %lu h %lu m %lu s",
              (unsigned long)(up_s / 3600), (unsigned long)((up_s / 60) % 60),

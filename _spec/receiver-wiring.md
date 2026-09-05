@@ -64,17 +64,17 @@ serial console runs over native USB CDC rather than UART1.
 
 ## XIAO ↔ CC1101
 
-| XIAO | CC1101 | Note |
-|---|---|---|
-| 3V3 | VCC | **3.3 V only** — not 5 V tolerant, supply or signals |
-| GND | GND | |
-| D8 | SCK | shared with the e-paper |
-| D9 | MISO — also labelled SO or GDO1 | not shared |
-| D10 | MOSI — also labelled SI | shared with the e-paper |
-| D7 | CSN | |
-| D6 | GDO0 | packet received — and packet sent whenever the receiver transmits a config or timing packet ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire |
-| D2 | GDO2 | configure for carrier sense |
-| — | ANT | 433 MHz antenna |
+| XIAO | CC1101 | Note | wire |
+|---|---|---|---|
+| 3V3 | VCC | **3.3 V only** — not 5 V tolerant, supply or signals | black |
+| GND | GND | | red |
+| D8 | SCK | shared with the e-paper | gray |
+| D9 | MISO — also labelled SO or GDO1 | not shared | green |
+| D10 | MOSI — also labelled SI | shared with the e-paper | purple |
+| D7 | CSN | | orange |
+| D6 | GDO0 | packet received — and packet sent whenever the receiver transmits a config or timing packet ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire | brown |
+| D2 | GDO2 | configure for carrier sense | yellow |
+| — | ANT | 433 MHz antenna | |
 
 Silkscreen labels and header order vary between CC1101 module vendors.
 **Match by name, not by position.**

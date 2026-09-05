@@ -78,12 +78,12 @@ The boards in hand are the common 8-pin 433 MHz style, in this order:
 
 | Pin | Signal | Also labelled | wire color |
 |---:|---|---|---|
-| 1 | GND | | blue |
+| 1 | GND | | black |
 | 2 | VCC | | red |
 | 3 | GDO0 | | brown |
 | 4 | CSN | CS, SS | orange |
-| 5 | SCK | CLK | grey |
-| 6 | MOSI | SI | violet |
+| 5 | SCK | CLK | gray |
+| 6 | MOSI | SI | purple |
 | 7 | MISO / GDO1 | SO | green |
 | 8 | GDO2 | | yellow |
 
@@ -245,6 +245,21 @@ two pads carrying the e-paper's rail switch and DC line.
   The firmware must send the sleep command after *every* refresh, keep
   refreshes **at least 180 s apart**, and refresh **at least once every
   24 hours**. Full details in hardware-architecture.md §11.
+
+#### Module pinout
+
+The boards in hand has a heder wires shown below:
+
+| Pin | Label | wire color |
+|---:|---|---|
+| 1 | VCC | gray |
+| 2 | GND | brown |
+| 3 | DIN | blue |
+| 4 | CLK | yellow |
+| 5 | CS | orange |
+| 6 | DC | green |
+| 7 | RST | white |
+| 8 | BUSY | purple |
 
 ### Power Supply
 

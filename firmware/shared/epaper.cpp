@@ -72,21 +72,22 @@ static const uint16_t ROW_BYTES  = EPD_WIDTH / 8;  // 50
 // _spec/lessons-learned/cc1101-over-nrf52840-spi.md section 2.
 static uint8_t frame[ROW_BYTES * EPD_HEIGHT];
 
-// Characters advance by exactly the cell width. The font is drawn tight to its
-// cell — M, W and w reach both edges — so this is as close as they go without
-// clipping, and two of those three side by side is the only pair that touches.
+// Characters advance by exactly the cell width, because the cell was cut to the
+// ink: a handful of glyphs (# % W Y w and the underscore) reach one edge or the
+// other, so this is as close as they go without clipping.
 //
-// The rows get leading instead, because they can afford it: no glyph uses the
-// cell's first or last row except the underscore, so 6 px of nominal leading is
-// more like 9 px of clear space between one line's ink and the next.
+// The rows get leading instead, because they can afford it. The cell is 16 rows
+// only so that the underscore and the bar have somewhere to sit; the letters
+// and digits occupy rows 1..14, so 6 px of nominal leading leaves 8 px of clear
+// space between one line's ink and the next.
 //
-// That gives 35 columns across 400 px and 13 rows down 300 px, with the margins
-// what is left over: 7 px each side, 6 px at the top.
-static const uint16_t MARGIN_X  = 7;
+// That gives 42 columns across 400 px and 13 rows down 300 px, with the margins
+// what is left over: 11 px each side, 6 px at the top.
+static const uint16_t MARGIN_X  = 11;
 static const uint16_t MARGIN_Y  = 6;
 static const uint16_t COL_W     = FONT_WIDTH;        // the cell is the advance
 static const uint16_t LINE_H    = FONT_HEIGHT + 6;   // 16 px cell + 6 px leading
-static const uint8_t  MAX_COLS  = (EPD_WIDTH - 2 * MARGIN_X) / COL_W;    // 35
+static const uint8_t  MAX_COLS  = (EPD_WIDTH - 2 * MARGIN_X) / COL_W;    // 42
 static const uint8_t  MAX_LINES = (EPD_HEIGHT - MARGIN_Y) / LINE_H;      // 13
 
 // The manufacturer's minimum interval between refreshes. Violating it destroys
@@ -425,7 +426,7 @@ static void drawChar(uint16_t x, uint16_t y, char c) {
         c = '?';
     }
     const uint8_t *glyph =
-        &FONT_COURIER_11X16[(uint8_t)(c - FONT_FIRST) * FONT_ROW_BYTES * FONT_HEIGHT];
+        &FONT_DEJAVU_9X16[(uint8_t)(c - FONT_FIRST) * FONT_ROW_BYTES * FONT_HEIGHT];
     for (uint8_t row = 0; row < FONT_HEIGHT; row++) {
         const uint8_t *bits = &glyph[row * FONT_ROW_BYTES];
         for (uint8_t col = 0; col < FONT_WIDTH; col++) {

@@ -201,7 +201,18 @@ static void updateDisplay(uint32_t cycle) {
     for (uint8_t i = 0; i < 12; i++) {
         lines[i] = text[i];
     }
-    epaperShowLines(lines, 12);
+    // The background flips black and white from one refresh to the next.
+    // Nothing else on the panel tells a redraw apart from a stall: the numbers
+    // move slowly, so a screen left over from twenty minutes ago still reads as
+    // a plausible one. An inverted background cannot be misread from across the
+    // room — either the whole glass turned over or the refresh did not happen.
+    //
+    // Flipped only when the panel actually took the image, so a declined or
+    // failed refresh does not spend the next one repeating the same colour.
+    static bool inverted = false;
+    if (epaperShowLines(lines, 12, inverted)) {
+        inverted = !inverted;
+    }
 }
 
 void setup() {

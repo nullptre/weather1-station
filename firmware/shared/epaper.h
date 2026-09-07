@@ -54,7 +54,12 @@ uint32_t epaperMsUntilRefreshAllowed();
 // wake it, initialise, write the frame, run a full update, sleep the panel and
 // park it again. Takes roughly two seconds, most of it waiting on BUSY.
 //
+// With `inverted`, the whole scene is flipped: white text on a black
+// background, margins and all. It costs exactly what an ordinary refresh costs
+// — the full-update waveform drives every pixel to its target either way.
+//
 // Returns false without touching the panel when it is absent or when fewer
 // than 180 s have passed since the last refresh — which is the normal case for
 // most cycles, not an error.
-bool epaperShowLines(const char *const *lines, uint8_t count);
+bool epaperShowLines(const char *const *lines, uint8_t count,
+                     bool inverted = false);

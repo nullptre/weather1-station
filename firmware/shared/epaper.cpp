@@ -393,6 +393,16 @@ static void clearFrame() {
     memset(frame, 0xFF, sizeof(frame));
 }
 
+// Turn the finished scene over: background black, ink white. Done as a last
+// pass across the whole buffer rather than by teaching each drawing routine
+// which way round it is working — the glyphs, the rule and the empty margins
+// all flip together, and nothing above this line has to know.
+static void invertFrame() {
+    for (size_t i = 0; i < sizeof(frame); i++) {
+        frame[i] = (uint8_t)~frame[i];
+    }
+}
+
 static void drawBlackPixel(uint16_t x, uint16_t y) {
     if (x >= EPD_WIDTH || y >= EPD_HEIGHT) {
         return;
@@ -489,7 +499,7 @@ bool epaperBegin() {
 
 // One refresh: wake the panel, initialise, fill both RAM planes, run the update,
 // sleep the panel and park it again.
-static bool refresh(const char *const *lines, uint8_t count) {
+static bool refresh(const char *const *lines, uint8_t count, bool inverted) {
     if (!present || epaperMsUntilRefreshAllowed() != 0) {
         return false;
     }
@@ -506,6 +516,9 @@ static bool refresh(const char *const *lines, uint8_t count) {
         // cell and the second so it touches neither, descenders included.
         drawBlackRect(MARGIN_X, MARGIN_Y + FONT_HEIGHT + 2,
                       EPD_WIDTH - 2 * MARGIN_X, 2);
+    }
+    if (inverted) {
+        invertFrame();
     }
 
     const uint32_t start = millis();
@@ -554,8 +567,8 @@ static bool refresh(const char *const *lines, uint8_t count) {
     return true;
 }
 
-bool epaperShowLines(const char *const *lines, uint8_t count) {
-    return refresh(lines, count);
+bool epaperShowLines(const char *const *lines, uint8_t count, bool inverted) {
+    return refresh(lines, count, inverted);
 }
 
 // What a refresh costs, and why the interval is a power decision as much as a

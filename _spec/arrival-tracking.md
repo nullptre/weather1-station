@@ -1,0 +1,339 @@
+# Arrival Tracking — Free-Running Transmitters, Predicted Windows
+
+**A transmitter never receives.** Each one free-runs on its own fixed
+interval and speaks into it, with no idea whether anyone is listening.
+Nothing is negotiated and nothing is assigned over the air: a
+transmitter's radio is only ever strobed `STX`.
+
+The receiver absorbs all of it. It timestamps every arrival, learns each
+unit's true period and phase from that history, and opens a narrow
+window where it predicts the next packet will land. One window per unit,
+merged when two units happen to arrive close together.
+
+This document does not specify the packet format.
+[`hardware-architecture.md`](hardware-architecture.md) §20 lists what a
+packet must carry.
+
+## Model the Clock, Don't Discipline It
+
+This is the whole mechanism, and it is what removes any need for a
+reverse channel — for the receiver ever to tell a transmitter
+anything.
+
+Clock drift is not noise. It is a nearly-constant frequency offset that
+moves slowly with temperature, and the receiver measures it for free:
+the gap between two consecutive arrivals **is** that transmitter's true
+period, expressed in receiver ticks. A unit nominally on 300 s that is
+really running 300.0037 s announces that fact every cycle, and after a
+few cycles the receiver knows it.
+
+Once the receiver holds that period, the error it must guard against is
+no longer the drift itself — it is only how much the drift *changed*
+since the last packet:
+
+``` text
+term                                    magnitude   notes
+-------------------------------------   ---------   ------------------------
+rate change over one 300 s cycle          ~1-3 ms   temperature; see below
+transmitter wake-path jitter            unmeasured  RTC tick is 30.5 µs; the
+                                                      rest is firmware
+arrival timestamp resolution              30.5 µs   if the RTC counter is read
+                                                      directly -- but 976 µs
+                                                      via micros()
+packet airtime                              ~4 ms   20 bytes at 38.4 kbaud
+```
+
+Rate change is bounded by the crystal's parabolic coefficient, about
+−0.035 ppm/°C² around a +25 °C turnover (`hardware-architecture.md`
+§18). At −20 °C, far from turnover, the slope is steepest at roughly
+3.15 ppm/°C — so a full 1 °C swing inside five minutes moves the unit by
+~1 ms. Outdoor air rarely does that.
+
+**The receiver's own drift cancels.** The model is expressed in receiver
+ticks, so a receiver running 20 ppm fast simply measures every
+transmitter as 20 ppm slow and still predicts correctly. Only the
+receiver's rate *changes* leak into the residual, and it sits indoors at
+a stable temperature.
+
+> Timestamp arrivals from the RTC counter, not from `micros()`, which
+> advances in 976 µs steps on this core and would put a millisecond of
+> quantisation into every drift sample —
+> [`lessons-learned/time-is-counted-in-ticks.md`](lessons-learned/time-is-counted-in-ticks.md).
+
+## What the Receiver Spends
+
+The RX window is the largest single item in the receiver's budget
+(`hardware-architecture.md` §16.3). Armed time costs 16 mA, so at a
+300 s cycle each millisecond of window is worth **0.053 µA**.
+
+A window is `2 × guard + airtime`, and the guard is what the model
+above buys down:
+
+``` text
+guard    window/unit   2 units   3 units   RX contribution (3 units)
+------   -----------   -------   -------   -------------------------
+  5 ms       14 ms       28 ms     42 ms            2.2 µA
+ 10 ms       24 ms       48 ms     72 ms            3.8 µA
+ 20 ms       44 ms       88 ms    132 ms            7.0 µA
+ 30 ms       64 ms      128 ms    192 ms           10.2 µA
+```
+
+**Any of these rows takes the radio out of first place.** §16.3 sizes
+the receiver with a 2 s placeholder window at ~107 µA, the largest
+single item in its budget. A 10 ms guard over three units replaces that
+with 3.8 µA and leaves the e-paper refresh (~80 µA) dominant by a factor
+of twenty.
+
+That the rows barely differ from each other is the point. What the guard
+is worth is not the microamps between them; it is whether the receiver
+stays in this table at all rather than falling back to acquisition,
+which costs hours of runtime each time it happens. *Sizing the Window*,
+below, is where that trade is made.
+
+## When to Merge Windows
+
+Separate windows are not automatically cheaper than one window spanning
+every arrival. A coalesced window pays its guard once but stays armed
+through the dead air between units; separate windows pay the guard per
+unit but nothing in between. The crossover is exact and easy to state:
+
+> **Wake separately while one unit's window is narrower than the gap
+> between arrivals. Merge when it is not.**
+
+At 50 ms between arrivals that puts the crossover at a 23 ms guard —
+`2 × 23 + 4 = 50`. Below it, separate windows win by more the more units
+there are; above it, coalescing wins by the same margin. Both sides of
+that line are one arithmetic comparison at run time, so the receiver
+does not have to choose in advance: it computes the cheapest cover for
+whatever set of arrival times it is currently predicting.
+
+Waking twice instead of once costs almost nothing. CC1101 SLEEP→RX is
+~240 µs, and a few milliseconds of MCU wake path at ~6 mA — a firmware
+estimate, like the rest of §16.4's active column — puts an extra window
+at under 0.1 µA per cycle, well over an order of magnitude below the
+window it opens. The merge decision can therefore be made on window
+widths alone, ignoring the per-wake overhead.
+
+## Staggered Intervals Keep Units Apart
+
+Free-running units can drift into each other, and with no reverse
+channel **nothing can separate them**. Two transmitters that happen to
+share a crystal frequency closely enough could overlap for weeks and one
+of them would simply be lost.
+
+Give each unit a **different nominal interval** — 300 s, 301 s, 302 s.
+One second in 300 is 3333 ppm, which swamps any clock drift by two
+orders of magnitude, so the units slide past each other at a fixed,
+predictable rate no temperature can stall. Two units one second apart
+cross once every ~25 h and cost at most a packet or two out of the 288
+each unit sends per day.
+
+This is why there is no slot table. Arrival times are not allocated;
+they are whatever each unit's free-running clock produces, and packets
+are identified by device ID rather than by which window they landed in
+— so a collision cannot corrupt the wrong unit's model. The interval
+comes from the same per-unit source as the device ID, so it costs no new
+mechanism.
+
+## Sizing the Window — Measured, Not Assumed
+
+The guard is an **output of the running system, not a constant**. The
+receiver already has a drift sample per unit per cycle — the difference
+between the predicted instant and the actual one — and sizing the window
+from those samples beats any figure chosen in advance: it converges on
+the shortest safe value and adapts as cells age, as units are replaced,
+and as the seasons move the crystals around.
+
+The control law is asymmetric, because the two errors cost very
+different amounts. Narrowing too far loses a unit and triggers a
+re-acquisition worth hours of receiver runtime; leaving the window
+slightly wide costs a fraction of a microamp. So **widen immediately,
+narrow slowly** — open the guard the moment a packet lands near an edge
+or goes missing, and contract only on sustained evidence, never below
+the largest error recently observed.
+
+**Wake-path jitter is the term that could break this**, and it is
+unmeasured. If a transmitter's path from RTC interrupt to `STX` strobe
+is not constant-time, its variability lands directly in the guard, and
+no amount of modelling compensates for it. Characterise it before
+tightening any window. It is the one term that would push the guard past
+23 ms and make coalescing the better strategy again.
+
+## Temperature Is a Free Predictor
+
+The transmitters already send their own temperature every cycle, and the
+crystal's coefficient is known. The receiver can therefore **predict**
+each unit's rate change from the reading in the packet rather than only
+discovering it afterwards by missing one.
+
+That matters at the edges of the year: a guard trained on a mild
+afternoon is too tight at dawn, and the purely reactive law above finds
+that out by losing a packet. Feed-forward from a value the system
+already transmits turns that miss into an anticipated widening. The
+sensor is fitted, the coefficient is known, and no packet grows by a
+byte.
+
+Prediction carries more weight here than it would in a design with a
+reverse channel, because it is the receiver's *only* tool: it cannot
+correct a transmitter, only be in the right place when one speaks.
+
+## Acquisition
+
+Acquisition is what the receiver does when it has no usable model: first
+boot, a unit that has been silent too long, or a transmitter that
+rebooted and came back on a new phase. It is by far the most expensive
+thing the receiver's radio ever does.
+
+``` text
+ 5 min continuous RX = 1.33 mAh =  7 h of the receiver's normal running
+20 min continuous RX = 5.33 mAh = 28 h of the receiver's normal running
+```
+
+Against a 4.56 mAh/day normal drain, a single 20-minute search costs
+more than a day of runtime. Two rules follow, and both are load-bearing.
+
+**Bound it, and back off between attempts.** A permanently dead unit
+retriggers acquisition forever. At a 20-minute search once per hour the
+receiver averages 5.3 mA and the AA pack is flat in **20 days**. Backoff
+must escalate to something like once per 24 h and stay there.
+
+**Make the search short by making a rebooted transmitter loud.** After
+reset — which in practice means a battery change — a transmitter sends
+at a short cadence for the first few minutes before settling into its
+normal interval. A searching receiver then finds it in ~15 s instead of
+300 s: **0.07 mAh instead of 1.33**. The burst costs the transmitter
+nothing it will ever notice, and it is the one concession the
+transmitter makes to the receiver's budget. The receiver must not build
+a rate model from burst-cadence arrivals; the sequence number (§20)
+resets at boot and marks them.
+
+**A model degrades gracefully, which is what keeps acquisition rare.** A
+unit that goes quiet is not immediately unknown — the receiver can
+extrapolate the model forward and widen in proportion to the gap:
+
+``` text
+silent for      dominant uncertainty              window needed
+-------------   -------------------------------   -------------
+1 cycle         per-cycle residual                    ~10 ms
+12 cycles (1h)  rate-estimate error + weather       tens of ms
+1 day           a day's temperature swing          a few seconds
+no model        nothing to extrapolate from        a full interval
+```
+
+Even a day of absence is recovered with a window a hundred times cheaper
+than a blind search. Full acquisition is only for a unit the receiver
+has never heard, or one whose phase has genuinely moved.
+
+**CC1101 Wake-on-Radio is worth evaluating here.** The chip can
+duty-cycle its own receiver in hardware and raise GDO0 only on a valid
+preamble, without waking the MCU at all (`hardware-architecture.md`
+§18). With the tracking window down to single-digit microamps,
+acquisition is what remains of the receiver's radio cost, and WOR
+attacks exactly that.
+
+## What Each End Stores
+
+| | Survives reboot | Notes |
+|---|---|---|
+| Transmitter — device ID, interval | yes | it never learns them over the air, so they come from the image, a strap, or USB-C (§20) |
+| Transmitter — anything about the receiver | n/a | it knows nothing about the receiver and needs to know nothing |
+| Receiver — per-unit period, phase, guard | yes, in flash | a valid model skips acquisition entirely |
+
+A transmitter has no state to lose. That is the simplification: its
+whole cycle is *wake on RTC → power the sensor rail → read → build
+packet → transmit → sleep*, with no branch anywhere that depends on
+something the receiver said.
+
+## What This Design Gives Up
+
+Three things, and they are real:
+
+-   **No over-the-air configuration, ever.** Device IDs and intervals
+    cannot be assigned or changed by the receiver, so identity has to
+    come from the factory `DEVICEID`, a strap pad, or USB-C (§20), and
+    changing a unit is a flashing job rather than a message.
+-   **No "you were heard".** A transmitter cannot distinguish a working
+    link from a dead receiver, a broken antenna, or a mistuned channel.
+    In service this matters less than it sounds: the receiver is the
+    device with the display, and it already knows which unit is missing.
+    On the bench it costs the convenience of confirming a link from the
+    transmitter's own serial log.
+-   **No recovery path to a live unit.** If two units do collide
+    persistently, or a unit's interval turns out to be wrong, nothing
+    can be corrected remotely. Staggered intervals make the first case
+    self-clearing; the second is a reflash.
+
+Against that, a whole negotiation never has to be written at either end:
+join requests, config packets, addressed replies, acquisition entered on
+a packet type, two units requesting in lockstep, `IOCFG0` reconfigured
+between sending and listening, and a receive path on a device that has
+nothing to hear. The transmitter's ~0.73 µA saving is incidental —
+§16.4 puts its life at the cells' shelf life rather than at the
+circuit's drain, so those microamps buy no service interval at all.
+**The firmware that never gets written is the prize.**
+
+One consequence worth naming: the receiver has no transmit path at all,
+so §20's unchecked 433 MHz duty-cycle question applies to the three
+transmitters and to nothing else.
+
+## Failure Modes That Must Be Handled
+
+-   **Acquisition storm.** A permanently dead unit retriggers
+    acquisition indefinitely. Backoff is mandatory; without it a single
+    flat transmitter takes the receiver's pack down in weeks.
+-   **Persistent collision.** Two units arriving together stay together
+    unless their nominal intervals differ. Staggering the intervals is
+    what makes a collision a crossing rather than a state.
+-   **Transmitter reboot.** A free-running clock restarts at an
+    arbitrary phase, so the receiver's model is void and the unit must
+    be re-found. The boot burst is what keeps that cheap.
+-   **Receiver reboot.** Elapsed time is not recoverable across a power
+    cycle, so a stored phase is stale even though the stored *period* is
+    still good. The receiver re-acquires; knowing each unit's period
+    already narrows the search on the second and third units once the
+    first is found.
+-   **Silence that is not silence.** A unit heard weakly or
+    intermittently should widen the guard, not be declared missing.
+    Declaring too early buys an acquisition worth hours of runtime.
+
+## Open Items
+
+-   **Device ID assignment is not decided**, and no transmitter can be
+    told one over the air, so it has to be resolved before a unit is
+    sealed into its enclosure. The choice is between the factory
+    `DEVICEID` in a compiled table, a strap pad, and USB-C
+    configuration (§20).
+-   **The guard is deliberately not frozen.** It is derived by the
+    receiver from observed residuals plus margin, per *Sizing the
+    Window*, and taken as short as the evidence allows. Only the order
+    of magnitude is settled: single-digit to low-tens of milliseconds.
+-   **Transmitter wake-path jitter is unmeasured**, and it caps how tight
+    any window can usefully go. Characterise it before tightening.
+-   **Whether the receiver feeds drift forward from the transmitted
+    temperature**, or only reacts to observed arrivals.
+-   **Backoff schedule is not specified**, only that one is required and
+    roughly where it must end up.
+-   **Silence threshold.** How many missed cycles before extrapolation
+    gives way to a full search. Larger delays recovery; smaller invites
+    acquisition storms on ordinary RF flakiness.
+-   **Boot-burst cadence and duration**, and how the receiver
+    distinguishes burst packets from steady ones — the sequence number
+    is the obvious marker but the rule is not written.
+-   **Wake-on-Radio for acquisition**, which is now where the receiver's
+    remaining radio cost lives.
+-   **Duty cycle.** The transmitters are ~0.0013 % duty at 4 ms per
+    300 s, and the boot burst is brief and rare, but the 433 MHz rules
+    are still unchecked (§20).
+
+## Where the Reasoning Lives
+
+| Question | Section |
+|---|---|
+| What the RX window costs, and what else is in the budget | `hardware-architecture.md` §16.3 |
+| Whether to open one window per unit or merge them | `hardware-architecture.md` §18 |
+| Drift figures and where they come from | `hardware-architecture.md` §18 |
+| Why the transmitter is shelf-life-limited, not drain-limited | `hardware-architecture.md` §16.4 |
+| Why extra cost is placed on the receiver | `hardware-architecture.md` §16.6 |
+| What a packet must carry | `hardware-architecture.md` §20 |
+| Why arrival timestamps must not come from `micros()` | `lessons-learned/time-is-counted-in-ticks.md` |
+| Which pad carries GDO0 on each device | `transmitter-wiring.md`, `receiver-wiring.md` |

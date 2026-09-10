@@ -7,9 +7,10 @@
 // same pads — SPI on D8/D9/D10, CSN on D7, GDO0 on D6, GDO2 on D2 — so one
 // driver serves both (_spec/transmitter-wiring.md, _spec/receiver-wiring.md).
 //
-// Both halves of the link are here: a transmitter sends and a receiver listens,
-// but a receiver transmits too (_spec/scheduling-protocol.md), so neither
-// device kind gets only one of them. Every call leaves the chip back in its
+// Both halves of the link are here, though the finished system uses one each:
+// transmitters only ever send and the receiver only ever listens
+// (_spec/arrival-tracking.md). Both paths stay in the driver because the
+// experiments exercise them from either board. Every call leaves the chip in its
 // ~0.2 uA SLEEP state, on the failure paths as well as the successful ones, so
 // the board's idle current can be measured with the radio attached.
 

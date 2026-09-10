@@ -67,10 +67,10 @@ transmitter is in
   - Used to transmit measurements to the indoor receiver
   - External 433 MHz antenna
   - GDO0 wired to a GPIO for interrupt-driven operation
-  - Transmits in its own scheduled slot, spaced tens of milliseconds
-    from the others — the receiver serves every transmitter from one
-    coalesced RX window, so the slot spread sets a floor under that
-    window (hardware-architecture.md §18)
+  - Transmits on the unit's own free-running interval, deliberately a
+    second away from the other units' so that two of them cannot sit on
+    top of each other; the receiver predicts each arrival rather than
+    scheduling it (hardware-architecture.md §18, §19)
 
 #### Module pinout
 
@@ -171,10 +171,10 @@ This unit's I²C bus and two spare pads are the system's expansion path:
 
 ### What Must Not Wait For It
 
-Its **device ID and transmission slot are reserved now**, before the
-outdoor units are flashed. Slot allocation is part of the on-air
-schedule, so changing it afterwards means reflashing every unit in the
-system (hardware-architecture.md §19, §20).
+Its **device ID and interval are reserved now**, before the outdoor
+units are flashed. A transmitter never receives, so neither can be
+assigned over the air, and an ID that turns out to collide with a built
+unit's costs a reflash of both (hardware-architecture.md §19, §20).
 
 ---
 
@@ -196,7 +196,9 @@ One receiver unit is used. Pin-level wiring for everything below is in
 
 - **CC1101 433 MHz RF transceiver module**
   - Same part as the transmitters
-  - Receives data from every transmitter in one coalesced RX window
+  - Receives from every transmitter, waking once per predicted arrival
+    rather than holding one window open across all of them
+    (hardware-architecture.md §18)
   - External 433 MHz antenna
   - **Two** status lines wired, one GPIO each: **GDO0** for packet
     received, **GDO2** for carrier sense. GDO2 is what lets the receiver
@@ -380,9 +382,10 @@ USB-C is plugged in. See hardware-architecture.md §16.1.
 - **No transmitter enclosure is specified.** An outdoor unit must expose
   the SHT45 to moving air while keeping rain, direct sun and standing
   condensation off it, and nothing in this project says how.
-- **Transmission slot spacing must be specified in tens of
-  milliseconds**, not seconds. The receiver serves every transmitter
-  from one RX window, so second-scale slots would cost it more than its
-  entire idle budget (hardware-architecture.md §18).
+- **Each transmitter's nominal interval must differ from the others'**,
+  by about a second. Nothing can move a free-running transmitter that
+  never listens, so two units with closely matched crystals would
+  otherwise overlap indefinitely and one of them would be lost
+  (hardware-architecture.md §19).
 - Complete-system standby current should be verified on the bench with
   USB disconnected, powered exactly as in normal battery operation.

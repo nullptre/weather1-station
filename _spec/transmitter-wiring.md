@@ -86,7 +86,7 @@ over native USB CDC, not UART1.
 | D9 | MISO — also labelled SO or GDO1 | | green |
 | D10 | MOSI — also labelled SI | | violet |
 | D7 | CSN | | orange |
-| D6 | GDO0 | packet sent, so the MCU sleeps through TX — and packet received while the unit listens for the receiver ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire | brown |
+| D6 | GDO0 | packet sent, so the MCU sleeps through TX. A transmitter never receives ([`arrival-tracking.md`](arrival-tracking.md)), so the pin has only this one meaning | brown |
 | D2 | GDO2 | only if fitted — see *Open Items* | yellow |
 | — | ANT | 433 MHz antenna |
 
@@ -100,13 +100,12 @@ Driving the chip from this MCU has five traps that fail silently, three
 of them costing either the whole idle budget or the whole configuration:
 [`lessons-learned/cc1101-over-nrf52840-spi.md`](lessons-learned/cc1101-over-nrf52840-spi.md).
 
-**Receiving costs no wiring.** The CC1101 is a transceiver, so the
-receiver's config and timing packets
-([`scheduling-protocol.md`](scheduling-protocol.md)) arrive on these same
-three SPI lines and raise the same GDO0 pin — no pad, no part, no trace.
-What a transmitter pays for the reverse channel is a ~0.73 µA receive
-window per cycle (§16.4), and that is a firmware decision, not this
-document's.
+**This wiring can receive; the firmware does not.** The CC1101 is a
+transceiver and nothing here forecloses using it as one — an incoming
+packet would arrive on these same three SPI lines and raise the same
+GDO0 pin, with no pad, part or trace to add. The transmitters simply
+never listen ([`arrival-tracking.md`](arrival-tracking.md)), so the
+option stays open at zero standing cost should that ever be revisited.
 
 The indoor unit transmits at **reduced output power** — a metre from the
 receiver, +10 dBm arrives near the top of the CC1101's usable input range
@@ -298,18 +297,20 @@ Three decisions this document cannot make on its own.
 
 **Which unit is which.** Both outdoor units are hardware-identical — same
 board, same SHT45 at 0x44 — so boot-time probing cannot tell them apart,
-yet each needs a distinct device ID and transmission slot, frozen before
-either is flashed. §20 sets out the options. Two of them touch this
-document: strapping **D0** to GND on one unit, read once at boot with the
-internal pull-up enabled and the pull-up then disabled, so nothing
-stands — or letting the receiver assign both over the air
-([`scheduling-protocol.md`](scheduling-protocol.md)), which needs no pad
-at all and would free D0. D0 stays reserved until that is settled.
+yet each needs a distinct device ID and transmission interval, frozen
+before either is sealed into its enclosure. §20 sets out the options.
+One touches this document: strapping **D0** to GND on one unit, read
+once at boot with the internal pull-up enabled and the pull-up then
+disabled, so nothing stands. The alternatives — a compiled `DEVICEID`
+table, or writing identity over USB-C — need no pad and would free D0,
+so D0 stays reserved until that is settled. Assignment over the air is
+not among the options: a transmitter never receives
+([`arrival-tracking.md`](arrival-tracking.md)).
 
 **Whether to wire GDO2.** The receiver wires it to tell a collision from
-a genuine sync loss (§6). A transmitter has no equivalent need in a
-scheduled system, but carrier sense before transmitting is the mechanism
-a listen-before-talk regime would require, and the 433 MHz duty-cycle
+a genuine sync loss (§6). A transmitter has no equivalent need, since it
+never listens, but carrier sense before transmitting is the mechanism a
+listen-before-talk regime would require, and the 433 MHz duty-cycle
 rules are still unchecked (§20). The pad costs nothing today and a
 rebuild costs an opened enclosure, which is the same argument that put
 GDO2 on the receiver from the start. Note that carrier sense is also
@@ -326,7 +327,7 @@ convenience.
 | Question | Section |
 |---|---|
 | What a transmitter is and does | `hardware-architecture.md` §19 |
-| How a unit learns its slot, and keeps it | `scheduling-protocol.md` |
+| Why a transmitter never listens, and what that costs | `arrival-tracking.md` |
 | Why the sensors are on the transmitters | `hardware-architecture.md` §8 |
 | Why idle dominates, and what it costs | `hardware-architecture.md` §16.4 |
 | Which regulator, and why it matters here | `hardware-architecture.md` §16.5 |

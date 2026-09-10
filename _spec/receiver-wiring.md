@@ -74,7 +74,7 @@ serial console runs over native USB CDC rather than UART1.
 | D9 | MISO — also labelled SO or GDO1 | not shared | green |
 | D10 | MOSI — also labelled SI | shared with the e-paper | purple |
 | D7 | CSN | | orange |
-| D6 | GDO0 | packet received — and packet sent whenever the receiver transmits a config or timing packet ([`scheduling-protocol.md`](scheduling-protocol.md)). Which event the pin reports is an `IOCFG0` write, not a wire | brown |
+| D6 | GDO0 | packet received, so the MCU can sleep through the RX window instead of polling it. The receiver never transmits ([`arrival-tracking.md`](arrival-tracking.md)), so the pin has only this one meaning | brown |
 | D2 | GDO2 | configure for carrier sense | yellow |
 | — | ANT | 433 MHz antenna | |
 
@@ -200,7 +200,7 @@ is why RST stays wired (§11).
 | Why the budget works out, and what the spare pad is not for | `hardware-architecture.md` §12 |
 | Why the e-paper rail is not switched | `hardware-architecture.md` §11 |
 | Why GDO2 is wired | `hardware-architecture.md` §6 |
-| When and why the receiver transmits | `scheduling-protocol.md` |
+| How the receiver knows when each transmitter will speak | `arrival-tracking.md` |
 | Why there is no I²C bus | `hardware-architecture.md` §8 |
 | Why power enters at 3V3, not BAT | `hardware-architecture.md` §16.1 |
 | What the parts are | `devices.md` |

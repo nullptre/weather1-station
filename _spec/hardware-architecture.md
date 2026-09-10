@@ -7,8 +7,8 @@
 > **What is being built:** two outdoor transmitters and the receiver.
 > The indoor transmitter that carries the barometer (§19) is specified
 > here and **not implemented** — so the system has no pressure reading
-> until it exists. Its device ID and transmission slot are reserved now
-> because changing them later means reflashing every unit (§20).
+> until it exists. Its device ID is reserved now, because changing it
+> later means reflashing every unit (§20).
 >
 > **Open items — do not treat these as decided:**
 >
@@ -25,11 +25,11 @@
 > 3.  **433 MHz duty-cycle limits (§20)** have not been checked against
 >     local regulations.
 > 4.  **Nothing yet tells one outdoor transmitter from the other (§20).**
->     They are hardware-identical, so boot-time probing cannot assign
->     device IDs or slots. Both must be fixed before either unit is
->     flashed *unless* the receiver assigns them over the air
->     ([`scheduling-protocol.md`](scheduling-protocol.md)), which is also
->     undecided.
+>     They are hardware-identical, so boot-time probing cannot assign a
+>     device ID, and a transmitter never receives
+>     ([`arrival-tracking.md`](arrival-tracking.md)) so nothing can be
+>     assigned over the air either. It must be resolved before either
+>     unit is flashed.
 
 ## 1. Project Overview
 
@@ -322,31 +322,28 @@ The intended receiver behavior is:
 MCU deep sleep
 CC1101 sleep
       |
-      | RTC wake shortly before expected transmission
+      | RTC wake shortly before one unit's predicted arrival
       v
-Wake MCU
+Wake MCU, wake CC1101
       |
-Wake CC1101
+Enter RX for that unit's window
       |
-Enter RX mode
+Timestamp the arrival, update that unit's clock model
       |
-Receive one packet per transmitter, in slot order
+CC1101 sleep, MCU deep sleep
       |
-Process measurements
-      |
-Update display if necessary
-      |
-CC1101 sleep
-      |
-MCU deep sleep
+      | once per unit per cycle -- two windows merge into one
+      | when the arrivals fall within a window of each other (§18)
+      v
+after the last arrival of the cycle:
+process measurements, update the display if necessary
 ```
 
-The receiver should wake slightly before the expected packet to
-compensate for clock drift.
-
-The protocol can carry sequence numbers and/or timing information. This
-allows the receiver to track transmitter timing and potentially minimize
-the RX listening window over time.
+The transmitters free-run and never listen, so the receiver is not
+waiting for a scheduled instant it handed out — it is predicting one it
+inferred. Every arrival is a drift sample, and the model built from
+those samples is what lets the window shrink toward the packet
+([`arrival-tracking.md`](arrival-tracking.md)).
 
 Optimizing this listening window is likely to produce larger energy
 savings than optimizing the final few microamps of MCU sleep
@@ -1011,15 +1008,17 @@ idle between cycles
 load on the 3.3 V rail                          ~6.2 µA   idle is ~80%
 ```
 
-**This budget assumes the transmitter only ever talks.** If it also
-listens for a per-cycle timing correction — which
-[`scheduling-protocol.md`](scheduling-protocol.md) argues is required
-for slots tens of milliseconds wide — a 10 ms receive window adds
-160 µA·s of radio and ~60 µA·s of MCU per cycle, taking the rail load
-from ~6.2 µA to **~6.9 µA and the runtime from 24.9 to ~23.6 years**.
-The block above and the runtime table below are both the talk-only
-baseline; the protocol is not settled, and the delta is small enough
-that either way the unit stays shelf-life-limited.
+**The transmitter only ever talks**, and has no receive path at all
+([`arrival-tracking.md`](arrival-tracking.md)) — so the block above is
+the whole radio cost, not a baseline waiting for a correction window to
+be added to it. Listening 10 ms per cycle for a timing correction would
+have added 160 µA·s of radio and ~60 µA·s of MCU, taking the rail load
+from ~6.2 µA to ~6.9 µA and the runtime from 24.9 to ~23.6 years. That
+is not why the reverse channel is absent: at shelf-life-limited runtimes
+the difference buys nothing either way. It is absent because the
+receiver can model each transmitter's clock from arrival times alone,
+which means the firmware for a reverse channel never has to exist at
+either end.
 
 The sensor row is zero because the module's rail is switched, not
 because the sensor is cheap: the Adafruit SHT45 breakout draws ~190 µA
@@ -1103,10 +1102,11 @@ end-of-life voltage decide whether it is viable.
 **When a cost can be placed on either device, it goes on the receiver.**
 This is a design requirement, and it decides questions the two budgets
 above cannot — cases where the same work could be done at either end and
-the arithmetic alone does not choose. The scheduling protocol
-([`scheduling-protocol.md`](scheduling-protocol.md)) is where it binds
-hardest: the receiver does the long listening, the receiver repeats
-itself, the receiver retries.
+the arithmetic alone does not choose. Arrival tracking
+([`arrival-tracking.md`](arrival-tracking.md)) is where it binds
+hardest: the receiver does all the listening, all the clock modelling
+and all the searching, and a transmitter holds no state about the link
+at all.
 
 The justification is **serviceability, not runtime**. The receiver is
 indoors, reachable, and runs on three AA cells that take a minute to
@@ -1241,15 +1241,16 @@ Three caveats before shrinking the window:
     described here. GDO2 carrier sense (§6) is what keeps that mode from
     being entered unnecessarily — to GDO0 alone, a collision is
     indistinguishable from silence.
-    [`scheduling-protocol.md`](scheduling-protocol.md) specifies how a
-    transmitter joins the schedule and what bounding that mode costs.
+    [`arrival-tracking.md`](arrival-tracking.md) bounds that mode, and
+    shows how extrapolating a unit's clock model keeps most silences
+    from ever reaching it.
 -   **The drift above is between *every* pair of clocks, not just
-    against the receiver.** Two transmitters synchronised once walk into
-    each other's slots within minutes — a cold unit crosses 50 ms of
-    spacing in about nine. Slots of this width therefore require a
-    recurring correction back to each transmitter, not a one-off
-    alignment; [`scheduling-protocol.md`](scheduling-protocol.md) works
-    out that channel and its cost.
+    against the receiver.** Two free-running transmitters walk past each
+    other continuously, and nothing can push them apart because neither
+    listens. Giving each unit a deliberately different nominal interval
+    (§19) is what turns that from a state into a crossing;
+    [`arrival-tracking.md`](arrival-tracking.md) works out the rate and
+    what it costs.
 -   **CC1101 Wake-on-Radio (WOR) is not mentioned in this design.** The
     chip can duty-cycle its own receiver in hardware and raise GDO0 only
     on a valid preamble, without waking the MCU at all. Given that GDO0
@@ -1260,29 +1261,40 @@ Three caveats before shrinking the window:
 CC1101 startup from SLEEP to RX is ~240 µs, which is negligible against
 any of these intervals.
 
-### The Slot Spread Is a Floor Under the RX Window
+### One Window Per Arrival, Merged When They Collide
 
-The receiver serves every transmitter from **one** coalesced RX window.
-Waking separately per transmitter would pay the guard interval once per
-unit, and the panel cannot be refreshed per packet in any case (§11). So
-the window has to span the last slot as well as the first, and the
-transmitters' slot spacing puts a floor under it that no amount of drift
-work can lift:
+The receiver wakes once per predicted arrival rather than holding a
+single window across all of them. Waking separately pays the guard once
+per unit; one coalesced window pays the guard once but stays armed
+through the dead air in between. Which is cheaper is one comparison:
+
+> **Wake separately while one unit's window is narrower than the gap
+> between arrivals. Merge when it is not.**
+
+A ~20-byte packet at 38.4 kbaud is roughly 4 ms of airtime, so a window
+is `2 × guard + 4 ms`. Against three units 50 ms apart the crossover
+therefore sits at a **23 ms guard**, where one window exactly fills one
+gap: `2 × 23 + 4 = 50`.
 
 ``` text
-slot spacing   3 slots span   window (100 ms guard)   RX contribution
-------------   ------------   ---------------------   ---------------
-1000 ms            2000 ms           ~2100 ms              ~112 µA
-  50 ms             100 ms            ~200 ms               ~11 µA
-  25 ms              50 ms            ~150 ms                ~8 µA
+guard    3 separate windows   one window spanning 100 ms   RX contribution
+------   ------------------   --------------------------   ---------------
+ 10 ms          72 ms                    124 ms             3.8 / 6.6 µA
+ 23 ms         150 ms                    150 ms             8.0 / 8.0 µA
+100 ms         612 ms                    304 ms            32.6 / 16.2 µA
 ```
 
-A ~20-byte packet at 38.4 kbaud is roughly 4 ms of airtime, so 25–50 ms
-slots leave ample room for the packet plus turnaround. **Slot spacing
-therefore belongs in tens of milliseconds, not seconds.** At one-second
-spacing, adding a third transmitter widens the window by a full second
-and costs the receiver ~53 µA — more than its entire idle budget
-(§16.3), and enough to undo the work of shrinking the guard.
+Below that line per-unit windows win by more the more units there are;
+above it the coalesced window does. Nothing has to be chosen in advance
+— the receiver computes the cheapest cover for whatever arrival times it
+currently predicts. The panel still refreshes once at the end of the
+cycle rather than per packet (§11), which is unaffected either way.
+
+**So the guard, not the arrival pattern, is what sets the receiver's
+radio cost**, and the guard is set by how well the receiver models each
+transmitter's clock ([`arrival-tracking.md`](arrival-tracking.md)). A
+100 ms guard costs more than the receiver's entire idle budget (§16.3);
+a 10 ms guard costs 3.8 µA. That is where the work is.
 
 ## 19. Transmitter Devices
 
@@ -1335,20 +1347,20 @@ read whichever sensors were found at boot
   |
 wake CC1101
   |
-transmit packet in this unit's slot
-  |
-listen ~10 ms for the receiver's timing correction   (proposed)
+transmit packet
   |
 CC1101 sleep
   |
 MCU sleep
 ```
 
-The listening step is proposed, not settled. It is what keeps a unit
-inside a slot tens of milliseconds wide — clocks drift into each other
-within minutes at that width — and it costs ~0.73 µA, about 12 % of the
-transmitter's load (§16.4). See
-[`scheduling-protocol.md`](scheduling-protocol.md).
+**There is no listening step, and no branch in that cycle depends on
+anything the receiver did.** A transmitter free-runs on its own fixed
+interval and never opens a receive window. The receiver infers each
+unit's true period from the arrivals themselves and places its windows
+from that model ([`arrival-tracking.md`](arrival-tracking.md)) — which
+is the same information a returned correction would have carried, kept
+on the side that can act on it without a packet.
 
 **A transmitter is idle-dominated, unlike the receiver.** One
 transmission costs milliseconds where the receiver's guard window costs
@@ -1359,34 +1371,37 @@ regulator's quiescent current is the single largest term in the budget
 time per cycle costs ~2 µA, nearly half the entire idle budget. Sleep in
 System ON with RTC wake, and keep the wake path short.
 
-### Transmission Slots
+### Transmission Intervals
 
-Each transmitter has a unique device ID so the receiver can distinguish
-its packets, and transmits in its own scheduled slot rather than
-simultaneously with the others:
+Each transmitter has a unique device ID so the receiver can tell its
+packets apart, and its own **nominal interval**, deliberately different
+from the others':
 
 ``` text
-T+0 ms      Outdoor 1
-T+50 ms     Outdoor 2
-T+100 ms    Indoor        (reserved; nothing transmits here today)
+unit          interval   device ID
+-----------   --------   -----------------------------------
+Outdoor 1        300 s   reserved
+Outdoor 2        301 s   reserved
+Indoor           302 s   reserved; nothing transmits here yet
 ```
 
-The third slot and its device ID are **reserved from the start even
-though no unit occupies them**. Slot allocation is part of the on-air
-schedule, so changing it later means reflashing every unit in the
-system. Reserving it now costs nothing.
+There is no slot table and no allocated transmit instant. The units
+free-run, so their arrival times slide against each other continuously
+and the receiver tracks each one on its own
+([`arrival-tracking.md`](arrival-tracking.md)).
 
-Spacing is given in tens of milliseconds because the coalesced RX window
-cannot be shorter than the slot spread — §18 works this out, and shows
-what second-scale spacing would cost the receiver. Slots this narrow are
-also why a one-off alignment is not enough: clocks drift into each
-other's slots within minutes, so the schedule has to be maintained
-rather than merely established
-([`scheduling-protocol.md`](scheduling-protocol.md)).
+**Distinct intervals are what keep two units off each other.** Nothing
+can push a free-running transmitter aside — it never listens — so two
+units with closely matched crystals could sit on top of each other for
+weeks and one would simply be lost. One second in 300 is 3333 ppm, two
+orders of magnitude above any clock drift, so the units slide past each
+other at a fixed rate that no temperature can stall: a crossing roughly
+every 25 h, costing a packet or two out of the 288 each unit sends a
+day.
 
-If the receiver assigns slots at run time instead — the option §20
-leaves open — the schedule stops being part of the compiled image and
-nothing above has to be frozen before flashing.
+Only the **device ID** must be frozen before a unit is flashed, and only
+because a transmitter cannot be told one over the air. The interval
+comes from the same source, so it needs no separate mechanism.
 
 ### The Indoor Transmitter — Planned, Not Built
 
@@ -1405,8 +1420,8 @@ the receiver, which USB-C already serves (§14).
 Consequences worth stating plainly:
 
 -   **The system has no pressure measurement until this unit is built.**
--   Its slot and device ID are already reserved (above), so building it
-    does not disturb the on-air schedule.
+-   Its device ID and interval are already reserved (above), so building
+    it disturbs nothing the other units are doing.
 -   It is the natural home for further sensors. An indoor SHT45 (§9) is
     the most likely: it shares the existing bus at no pin cost and needs
     no firmware variant. Two spare pads remain beyond that.
@@ -1435,28 +1450,27 @@ The CC1101 already provides useful packet-handling features, but the
 application protocol should still make packets unambiguous and
 versionable.
 
-**Traffic runs in both directions.** The receiver sends a join request's
-reply and a per-cycle timing correction, so the protocol needs
-receiver-originated packet types as well — see
-[`scheduling-protocol.md`](scheduling-protocol.md), which also covers
-what a join request and a config packet must carry. This costs no
-hardware: the CC1101 is a transceiver at both ends and a GDO pin's
-meaning is an `IOCFG` register write.
+**Traffic runs one way only.** Transmitters transmit and the receiver
+listens; there are no receiver-originated packet types, because a
+transmitter has no receive path at all
+([`arrival-tracking.md`](arrival-tracking.md)). Every packet on the air
+is a measurement report, which is why the list above is the whole
+protocol rather than one of several frame types.
 
-Two things must be settled before the outdoor units are flashed, because
-changing either afterwards means reflashing every unit in the system:
-the **device ID reserved for the indoor transmitter** and its **slot in
-the schedule** (§19). Reserving both now costs nothing — and if the
-receiver ends up assigning slots over the air, neither is compiled in
-and the constraint disappears.
+One thing must be settled before the outdoor units are flashed, because
+changing it afterwards means reflashing every unit in the system: the
+**device ID** of each transmitter, including the one reserved for the
+indoor unit (§19). Reserving them now costs nothing, and since nothing
+can be assigned over the air, this constraint does not go away on its
+own.
 
 ### How a Transmitter Learns Which Unit It Is — Unresolved
 
 Sensors are discovered at boot (§8), but identity is not discoverable.
 The two outdoor units are the same board carrying the same SHT45 at the
 same address, so nothing on the bus distinguishes them — and each needs
-its own device ID and its own slot. Three ways to close it, in order of
-what they cost:
+its own device ID and its own interval (§19). Three ways to close it, in
+order of what they cost:
 
 -   **The nRF52840's factory `DEVICEID`**, looked up in a table compiled
     into the shared image. No hardware, no standing current, nothing to
@@ -1468,17 +1482,17 @@ what they cost:
     [`transmitter-wiring.md`](transmitter-wiring.md).
 -   **A compile-time define per unit.** Cheapest to write and the one
     that breaks §8's single-image property.
--   **Assigned over the air by the receiver**, in the config packet that
-    already has to carry the unit's slot
-    ([`scheduling-protocol.md`](scheduling-protocol.md)). No hardware, no
-    table to edit when a board is replaced, and the single-image property
-    survives. It needs some identity to address the config packet to, but
-    the factory `DEVICEID` serves for that whether or not it is also the
-    on-air ID.
+-   **Written over USB-C at commissioning**, through the same serial
+    command interface §14 already specifies, and stored beside the
+    calibration data (§15). No pad, no table, and the single-image
+    property survives — at the price of a cable per unit before it goes
+    outside, and of identity living in flash that a reflash must not
+    erase.
 
-Undecided. Note that the last option **removes the blocker rather than
-resolving it**: slots and IDs stop being part of the compiled image, so
-neither has to be frozen before a unit is flashed.
+Undecided, but **bounded**: a transmitter never receives
+([`arrival-tracking.md`](arrival-tracking.md)), so there is no
+assign-over-the-air option to wait for. Identity has to be resolved
+before a unit is sealed into its enclosure.
 
 A monotonically increasing sequence number is particularly useful
 because the receiver can detect:
@@ -1497,7 +1511,9 @@ rail, which stays flat until the pack is nearly gone
 
 ### Regulatory — Not Yet Checked
 
-The system operates at **433 MHz**. Depending on region, the 433 MHz ISM
+The system operates at **433 MHz**. Only the transmitters ever radiate —
+the receiver has no transmit path — so this applies to three devices at
+~4 ms per interval, not to four. Depending on region, the 433 MHz ISM
 band carries **duty-cycle restrictions** on transmit time. A five-minute
 reporting interval with short packets is almost certainly compliant, but
 **this has not been verified against local regulations** and should be
@@ -1597,8 +1613,9 @@ buttons, everything it shows arrives over the air.
     roughly 5 % of runtime (§16.5). Availability is unconfirmed. The
     rail enters the XIAO at the 3V3 pin, not the BAT pad (§16.1).
 -   **Operating strategy:** Deep sleep for the majority of the time,
-    with scheduled wakeup around synchronized transmitter slots.
-    Shortening the RX window is the largest available saving (§18).
+    waking once per predicted transmitter arrival and never
+    transmitting. Shortening the RX window is the largest available
+    saving (§18).
 
 Each transmitter is the same controller and radio plus whatever I²C
 sensors are fitted, on 3 × AAA lithium primary, wired per

@@ -63,3 +63,12 @@ uint32_t epaperMsUntilRefreshAllowed();
 // most cycles, not an error.
 bool epaperShowLines(const char *const *lines, uint8_t count,
                      bool inverted = false);
+
+// Refresh the panel with nothing on it: an empty white screen, or an empty
+// black one with `black`. Costs what any other refresh costs, obeys the same
+// 180 s rule and returns false on the same terms as epaperShowLines().
+//
+// An empty screen is worth a refresh because it is the only scene that shows
+// what the last one left behind: text still faintly readable on plain white or
+// plain black is ghosting, which a screen full of fresh text hides.
+bool epaperShowBlank(bool black = false);

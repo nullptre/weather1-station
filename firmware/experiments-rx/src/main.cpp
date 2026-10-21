@@ -10,9 +10,11 @@
 // --- Receiver experiment: listen, report, sleep -------------------------------
 //
 // One cycle = a 100 ms receive window on 433.92 MHz, a line of diagnostics over
-// USB, then ~10 s asleep. Every sixteenth cycle or so the same numbers go onto
-// the e-paper panel as well, which is as often as the panel's 180 s minimum
-// refresh interval allows.
+// USB, then ~10 s asleep. Every sixteenth cycle or so the e-paper panel is
+// refreshed as well, which is as often as its 180 s minimum interval allows.
+// The panel works through four scenes, two carrying the same numbers and two
+// deliberately empty; updateDisplay() has the sequence and what each scene is
+// for.
 //
 // What each part of a cycle is here to prove:
 //
@@ -24,7 +26,9 @@
 //
 //   The panel is an SSD1683 and the hand-written driver speaks its language.
 //   The failure mode this is looking for is silent: a wrong controller
-//   sequence leaves the panel blank and reports no error at all.
+//   sequence leaves the panel blank and reports no error at all. Two of the
+//   four scenes are blank on purpose, so an empty white screen proves nothing
+//   by itself — the all-black scene is the one a broken sequence cannot fake.
 //
 //   The flash chip and the two Sense chips stay out of the way, so the sleeping
 //   board's idle current can be measured with everything attached.
@@ -133,16 +137,13 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
 // every line below is composed to fit rather than trimmed to fit. The width is
 // spent on separating the fields inside a line rather than on longer text: a
 // reading is easier to find by its own column than by reading along the row.
-static void updateDisplay(uint32_t cycle) {
-    // epaperShowLines() enforces the refresh interval itself and would simply
-    // decline; asking first only avoids composing a scene fifteen cycles out of
-    // sixteen for nothing.
-    if (!epaperPresent() || epaperMsUntilRefreshAllowed() != 0) {
-        return;
-    }
+static const uint8_t SCENE_LINES = 12;
 
-    static char text[12][43];
-    const char *lines[12];
+// Compose the scene and return its lines. The storage is static, so the result
+// stays valid for the caller to hand straight to the display driver.
+static const char *const *composeScene(uint32_t cycle) {
+    static char text[SCENE_LINES][43];
+    static const char *lines[SCENE_LINES];
 
     const uint16_t mv       = readVddMillivolts();
     const int16_t  deci_c   = (int16_t)(readDieTemperatureC() * 10.0f);
@@ -198,20 +199,45 @@ static void updateDisplay(uint32_t cycle) {
              (unsigned long)(up_s % 60));
     snprintf(text[11], sizeof(text[11]), "USB %s", usbPowered() ? "connected" : "absent");
 
-    for (uint8_t i = 0; i < 12; i++) {
+    for (uint8_t i = 0; i < SCENE_LINES; i++) {
         lines[i] = text[i];
     }
-    // The background flips black and white from one refresh to the next.
-    // Nothing else on the panel tells a redraw apart from a stall: the numbers
-    // move slowly, so a screen left over from twenty minutes ago still reads as
-    // a plausible one. An inverted background cannot be misread from across the
-    // room — either the whole glass turned over or the refresh did not happen.
-    //
-    // Flipped only when the panel actually took the image, so a declined or
-    // failed refresh does not spend the next one repeating the same colour.
-    static bool inverted = false;
-    if (epaperShowLines(lines, 12, inverted)) {
-        inverted = !inverted;
+    return lines;
+}
+
+// Four scenes, one per refresh, in phase order: the readings on white, an empty
+// white screen, the readings on black, an empty black screen. A full loop is
+// four refreshes, twelve minutes at this cadence, and the readings are on the
+// glass for half of it.
+//
+// The two scenes carrying text are what tells a redraw apart from a stall.
+// Nothing else on the panel does: the numbers move slowly, so a screen left
+// over from twenty minutes ago still reads as a plausible one, while a
+// background that turned over cannot be misread from across the room.
+//
+// The two empty scenes are what tells a complete redraw from a partial one. A
+// screen full of text hides the residue of the screen before it; a field of
+// plain white or plain black shows any ghost of the text that was there.
+static void updateDisplay(uint32_t cycle) {
+    // The display driver enforces the refresh interval itself and would simply
+    // decline; asking first only avoids composing a scene fifteen cycles out of
+    // sixteen for nothing.
+    if (!epaperPresent() || epaperMsUntilRefreshAllowed() != 0) {
+        return;
+    }
+
+    // The phase advances only when the panel actually took the image, so a
+    // declined or failed refresh does not cost the sequence a step and leave
+    // two consecutive refreshes looking alike.
+    static uint8_t phase = 0;
+    const bool black = phase >= 2;         // phases 2 and 3 run inverted
+    const bool blank = (phase % 2) != 0;   // phases 1 and 3 carry no text
+
+    const bool shown = blank ? epaperShowBlank(black)
+                             : epaperShowLines(composeScene(cycle),
+                                               SCENE_LINES, black);
+    if (shown) {
+        phase = (phase + 1) % 4;
     }
 }
 

@@ -132,9 +132,10 @@ void setup() {
     // unwired module is reported and then skipped, never waited on.
     cc1101Begin();
 
-    // Identify the temperature/humidity sensor and leave the I2C peripheral
-    // disabled again. A missing or unwired module is reported and then skipped,
-    // never waited on.
+    // Power the temperature/humidity module through its D3 rail switch,
+    // identify the sensor, and leave the module unpowered again. A missing or
+    // unwired module, or a rail that does not come up, is reported and then
+    // skipped, never waited on.
     sht45Begin();
 
     setLed(false, false, false);  // boot done, LED off
@@ -154,11 +155,11 @@ void loop() {
     setLed(false, false, false);
 
     // One temperature and humidity reading, printed to the serial log, with the
-    // I2C peripheral switched off again either way. Two blue blinks report that
-    // the sensor answered and its data passed the checksum, so a run can be
-    // followed on battery with no serial monitor attached. Read before the
-    // radio, which is the order a real transmitter needs: measure first, then
-    // put the measurement on the air.
+    // module's rail and the I2C peripheral switched off again either way. Two
+    // blue blinks report that the sensor answered and its data passed the
+    // checksum, so a run can be followed on battery with no serial monitor
+    // attached. Read before the radio, which is the order a real transmitter
+    // needs: measure first, then put the measurement on the air.
     if (sht45Read(cycle)) {
         blinkTwice(false, false, true);
     }
@@ -220,12 +221,10 @@ void loop() {
 // that alone costs a few mA and dwarfs everything else. Run the board from
 // battery to measure the sleep current.
 //
-// With the SHT45 module attached, idle is no longer an MCU measurement: the
-// Adafruit breakout's VIN is on the permanent 3V3 rail here, so its regulator
-// and power LED draw whatever they draw for the whole ten seconds and should
-// dominate everything the firmware does. That is the experiment, not an
-// oversight — see the note at the end of sht45.cpp for the two numbers the
-// result has to be told apart from.
+// With the SHT45 module attached, its VIN is switched from D3 and powered only
+// for the ~25 ms of each reading, so idle should come back to the board's own
+// figure rather than the module's ~180 uA. The note at the end of sht45.cpp
+// has the numbers to compare against and what each different result means.
 //
 // The Sense board's IMU and microphone are switched off in setup(); see
 // senseChipsPowerOff() in sense.cpp. How much that is worth is still unmeasured,

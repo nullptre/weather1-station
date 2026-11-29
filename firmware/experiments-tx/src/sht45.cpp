@@ -9,16 +9,23 @@
 // is fixed in the part and cannot be changed. No external pull-ups — the
 // Adafruit board carries 10 kOhm on both sides of its level shifter.
 //
-// One deliberate departure from that document: **the module's VIN is on the
-// permanent 3V3 rail, not behind the D3 rail switch.** The switch is what the
-// built transmitters will get, because the breakout's LDO and hard-wired power
-// LED draw on the order of 190 uA against a ~5 uA device budget
-// (_spec/lessons-learned/breakout-boards-are-not-their-chips.md). Leaving it
-// out here is the point of the experiment rather than an omission: with the
-// module permanently powered, the idle current this firmware measures is the
-// module's own standing draw, which that file estimates from a schematic and
-// has never put a meter on. D3 is therefore untouched by this code.
+// The module's VIN comes through a P-channel high-side switch whose gate is on
+// D3, with a 100 kOhm pull-up holding it off from reset until firmware asks.
+// The breakout's LDO and hard-wired power LED draw ~180 uA whenever it is
+// powered, against a ~5 uA device budget
+// (_spec/lessons-learned/breakout-boards-are-not-their-chips.md), so the rail
+// is on only for the length of one bus session and switched off at the end of
+// every one, the failure paths included.
 static const uint8_t SHT45_ADDR = 0x44;
+
+static const uint8_t PIN_SENSOR_RAIL = D3;  // P0.29, P-FET gate, LOW = powered
+
+// The module's LDO has to start and its ~20 uF of bulk capacitance has to
+// charge, and then the SHT45 itself needs up to 1 ms after power-up before it
+// answers. delay(10) guarantees about 8.8 ms on this core
+// (_spec/lessons-learned/time-is-counted-in-ticks.md), several times what that
+// adds up to — and the CPU sleeps through it rather than spinning.
+static const uint32_t SHT45_RAIL_SETTLE_MS = 10;
 
 // Commands, from the Sensirion SHT4x datasheet section 4.5. Each is a single
 // byte with no register address in front of it: the SHT4x has no register map,
@@ -78,23 +85,56 @@ static const char *sht45ResultName(Sht45Result result) {
 // RingBuffer members (Wire_nRF52.cpp:225,162), which are in RAM by
 // construction, so a command byte written from a `static const` is safe.
 
+// The lines are released before the rail comes up, so the module powers up
+// into its own pull-ups. Left parked low, they would sink ~330 uA each through
+// those 10 kOhm resistors for the whole settle.
+static void sht45RailOn() {
+    pinMode(SDA, INPUT);
+    pinMode(SCL, INPUT);
+    pinMode(PIN_SENSOR_RAIL, OUTPUT);
+    digitalWrite(PIN_SENSOR_RAIL, LOW);
+    delay(SHT45_RAIL_SETTLE_MS);
+}
+
+// The lines are parked low *before* the rail goes off, SCL first so the second
+// edge is a data change rather than a START. An unpowered module whose bus pins
+// are held high feeds itself through its protection diodes and its VIN-side
+// pull-ups, and the switch then saves nothing (_spec/transmitter-wiring.md,
+// Gotchas). OUTPUT also clears the internal pull-ups Wire.begin() put on both
+// pads. While the module is still powered the low lines cost ~660 uA, for the
+// microseconds until the next line cuts it off.
+//
+// D3 is driven high rather than released: the gate pull-up alone would hold
+// the switch off, but driving it keeps the switch off without depending on it,
+// and both ends of that 100 kOhm then sit at 3.3 V, so it passes no current.
+static void sht45RailOff() {
+    pinMode(SCL, OUTPUT);
+    digitalWrite(SCL, LOW);
+    pinMode(SDA, OUTPUT);
+    digitalWrite(SDA, LOW);
+    digitalWrite(PIN_SENSOR_RAIL, HIGH);
+}
+
 // The core's TwoWire spins on TWIM events with no timeout at all
 // (Wire_nRF52.cpp:230,241,166), so a bus line held low never returns an error —
-// it hangs the firmware. A *missing* module is not that case and is safe:
-// Wire.begin() enables the nRF52840's internal pull-ups on both pads
-// (Wire_nRF52.cpp:56,62), so an empty bus reads high, the address is NACKed and
-// endTransmission() returns 2. A shorted wire or a confused device holding SDA
-// down is the case worth checking for, and it costs ten microseconds to rule
-// out before handing the pads to the peripheral.
+// it hangs the firmware. So both lines are read before the pads go to the
+// peripheral, and they are read with the internal pull-ups *off*: with the rail
+// up, the only thing that lifts them is the module's own VIN-side pull-ups, so
+// two high lines are the evidence that D3 actually powered it. Internal
+// pull-ups would hide a dead switch: through those same 10 kOhm resistors they
+// back-power an unswitched module well enough for it to answer.
+//
+// A *missing* module leaves both lines floating, and either reading is safe.
+// Low is reported here; high goes on to Wire.begin(), which enables the internal
+// pull-ups (Wire_nRF52.cpp:56,62), so the address is NACKed and
+// endTransmission() returns 2.
 static bool sht45BusIdle() {
-    pinMode(SDA, INPUT_PULLUP);
-    pinMode(SCL, INPUT_PULLUP);
-    delayMicroseconds(10);  // let the pull-ups pull an undriven line up
-
     const bool sda = digitalRead(SDA) == HIGH;
     const bool scl = digitalRead(SCL) == HIGH;
     if (!sda || !scl) {
-        Serial.printf("SHT45: I2C bus not idle (SDA %s, SCL %s), skipping\n",
+        Serial.printf("SHT45: bus not pulled up with the rail on (SDA %s, SCL %s): "
+                      "module unpowered or a line shorted, check D3 and the rail "
+                      "switch; skipping\n",
                       sda ? "high" : "LOW", scl ? "high" : "LOW");
         return false;
     }
@@ -103,28 +143,24 @@ static bool sht45BusIdle() {
 
 // The bus is brought up per use and torn down again, the same shape the radio's
 // SPI uses and for the same reason: a peripheral left enabled is a peripheral
-// that may still be drawing current while the board is meant to be idle.
+// that may still be drawing current while the board is meant to be idle. Here
+// the module's rail goes with it.
 static bool sht45BusBegin() {
+    sht45RailOn();
     if (!sht45BusIdle()) {
+        sht45RailOff();
         return false;
     }
     Wire.begin();
     return true;
 }
 
-// Wire.end() clears TWIM0's ENABLE bit and stops there (Wire_nRF52.cpp:141): it
-// does not clear PSEL and does not touch the pad configuration, so D4 and D5
-// keep the internal pull-ups begin() gave them. That is the state to want here.
-// Both lines idle high against the module's own pull-ups, so neither pull-up
-// passes current, and the pads are never left floating.
-//
-// _spec/transmitter-wiring.md's rule to park D4/D5 *low* belongs to the switched
-// rail and must not be carried over to this unit: driving both lines low into a
-// module that is still powered sinks roughly 330 uA per line through its 10 kOhm
-// pull-ups — several times the standing draw this experiment is trying to
-// measure, in the name of saving power.
+// Wire.end() clears TWIM0's ENABLE bit and stops there (Wire_nRF52.cpp:141).
+// With the peripheral disabled the pads are ordinary GPIO again, which is what
+// lets sht45RailOff() park them.
 static void sht45BusEnd() {
     Wire.end();
+    sht45RailOff();
 }
 
 // One command byte to the sensor. Returns false on a NACK, which is what a
@@ -254,8 +290,8 @@ bool sht45Begin() {
     sht45_serial = ((uint32_t)hi << 16) | lo;
     sht45_ok     = true;
 
-    Serial.printf("SHT45: serial 0x%08lX at 0x%02X, VIN on the permanent 3V3 rail "
-                  "(no D3 rail switch on this unit)\n",
+    Serial.printf("SHT45: serial 0x%08lX at 0x%02X, VIN switched from D3, "
+                  "rail off between readings\n",
                   (unsigned long)sht45_serial, SHT45_ADDR);
     return true;
 }
@@ -328,22 +364,27 @@ bool sht45Read(uint32_t cycle) {
 
 // What this costs, and what the idle measurement should therefore show.
 //
-// Awake: the whole read is one command byte, a ~10 ms wait and six bytes back.
-// The wait dominates it, and the CPU sleeps through the wait, so the reading
-// adds roughly 10 ms of low-power time and a few hundred microseconds of bus
-// activity per cycle — not enough to matter against the awake window itself.
+// Awake: the module is powered for the 10 ms settle plus the read itself — one
+// command byte, a ~12 ms wait and six bytes back — so about 25 ms per cycle,
+// drawing its ~180 uA plus 33 uA through the gate pull-up. The CPU sleeps
+// through both waits, so that is all the reading costs.
 //
-// Idle: this is the number the experiment is for. The MCU side should cost
-// nothing measurable — TWIM0 is disabled between cycles and both pads sit high —
-// so whatever the idle current rises by, against the 4.55 uA this board idles at
-// without the module (_spec/lessons-learned/power-entry-into-the-xiao.md), is the
-// Adafruit breakout's own standing draw. The estimate to check it against is
-// ~130-190 uA, worked out from the published schematic and never measured:
-// _spec/lessons-learned/breakout-boards-are-not-their-chips.md.
+// Idle: this is the number the experiment is for. With the rail off and both
+// lines parked low, the module should cost nothing, and idle should come back
+// to what this board measures without it — 4.3 uA with the radio attached
+// (_spec/lessons-learned/cc1101-0901-experimetns.md) — plus the P-FET's
+// off-state leakage, budgeted at ~0.1 uA and never measured. The same board
+// with the module on a permanent rail idled at 182 uA
+// (_spec/lessons-learned/sht45-0902-experimetns.md).
 //
-// Two outcomes are worth telling apart. A rise in the same ballpark as that
-// estimate confirms the LDO-plus-power-LED explanation and, with it, the case
-// for the D3 rail switch. A rise of a few hundred microamps *more* than the
-// estimate would point at the MCU instead — TWIM left drawing current after
-// ENABLE is cleared, which is the same shape of trap as QSPI anomaly 122 and
-// SPIM3 anomaly 195 elsewhere in this firmware, and would be the thing to chase.
+// The module's power LED shows which case you are in without a meter: dark
+// between cycles, with one brief flash per reading.
+//
+// Three outcomes are worth telling apart. Idle back near 4.3 uA confirms the
+// switch, the parking and the 0.1 uA leakage budget all at once. Idle still
+// near 182 uA, with the LED lit throughout, is a rail that never switches off —
+// a P-FET fitted with source and drain swapped conducts through its body diode
+// whatever D3 does. Anything in between, with the LED dark, is current leaking
+// past a switch that does work: the module back-powered through D4/D5, or
+// TWIM0 left drawing current after ENABLE is cleared, the same shape of trap as
+// QSPI anomaly 122 and SPIM3 anomaly 195 elsewhere in this firmware.

@@ -15,8 +15,8 @@ The receiver is not covered here — see [`receiver-wiring.md`](receiver-wiring.
 
 > **This is the target assignment, not a description of the built
 > units.** The two outdoor transmitters are already assembled and predate
-> both the rail switch and the divider. Check them against the table
-> below, and see *Open Items* for what changing them is worth.
+> both the rail switch and the divider. Check them against *Wiring
+> Tables* below, and see *Open Items* for what changing them is worth.
 
 ## The XIAO's Pads
 
@@ -76,7 +76,12 @@ usable as analog inputs if a later signal needs one. D6/D7 are the
 hardware UART pads and are ordinary GPIO here: the serial console runs
 over native USB CDC, not UART1.
 
-## XIAO ↔ CC1101
+## Wiring Tables
+
+Every connection between the XIAO and another part, in one place. The
+reasoning behind each follows in its own section below.
+
+### XIAO ↔ CC1101
 
 | XIAO | CC1101 | Note | wire color |
 |---|---|---|---|
@@ -85,13 +90,54 @@ over native USB CDC, not UART1.
 | D8 | SCK | | grey |
 | D9 | MISO — also labelled SO or GDO1 | | green |
 | D10 | MOSI — also labelled SI | | purple |
-| D7 | CSN | | orange |
+| D7 | CSN | plus a 100 kΩ pull-up to 3.3 V — see *Gotchas* | orange |
 | D6 | GDO0 | packet sent, so the MCU sleeps through TX. A transmitter never receives ([`arrival-tracking.md`](arrival-tracking.md)), so the pin has only this one meaning | brown |
 | D2 | GDO2 | only if fitted — see *Open Items* | yellow |
 | — | ANT | 433 MHz antenna |
 
 Silkscreen labels and header order vary between CC1101 module vendors.
 **Match by name, not by position.**
+
+### XIAO ↔ Sensor Module
+
+The Adafruit board has a STEMMA QT socket and a 5-pin header carrying the
+same nets. Either works. No cable comes with the board, so the colours
+below are the jumper wires chosen for the built units.
+
+| XIAO | Adafruit SHT45 | Header pin | wire color |
+|---|---|---|---|
+| *switched 3.3 V* | VIN | 1 | red — through the rail switch, below |
+| — | 3Vo | 2 | leave unconnected — it is an output |
+| GND | GND | 3 | black |
+| D5 | SCL | 4 | white |
+| D4 | SDA | 5 | blue |
+
+**Power the module at VIN, not at 3Vo.** 3Vo is the output of the
+board's own regulator; back-feeding it leaves the host-side level
+shifter and its pull-ups unpowered.
+
+### Rail Switch MOSFET
+
+A P-channel MOSFET as a high-side switch — AO3401A, DMG2301L or similar:
+
+| MOSFET | Connect to | wire color |
+|---|---|---|
+| Source | 3.3 V rail (regulator output) | red |
+| Drain | sensor module VIN | red |
+| Gate | **D3**, plus a 100 kΩ resistor from gate up to 3.3 V | blue |
+
+### Pack Voltage Divider
+
+Two 4.7 MΩ resistors in series and a 100 nF capacitor, drawn under
+*Pack Voltage Sense*:
+
+| Divider node | Connect to | wire color |
+|---|---|---|
+| Top of the upper 4.7 MΩ | pack + | red |
+| Tap between the two 4.7 MΩ, with the 100 nF from it to GND | **D1** / AIN1 | grey |
+| Bottom of the lower 4.7 MΩ and of the 100 nF | GND | black |
+
+## The Radio
 
 Nothing else shares this bus, so none of the receiver's shared-bus
 parking rules apply here. SPI mode 0, about 4 MHz.
@@ -111,28 +157,12 @@ The indoor unit transmits at **reduced output power** — a metre from the
 receiver, +10 dBm arrives near the top of the CC1101's usable input range
 and can desensitise its front end (§19).
 
-## XIAO ↔ Sensor Module
+## The Sensor Module
 
 One I²C bus carries whatever sensors the unit has. Outdoor units carry an
 Adafruit SHT45 at 0x44; the indoor unit will carry a Waveshare BMP390 at
 0x77. Firmware probes the bus at boot and reports what answers (§8), so
 this wiring is identical on every unit.
-
-The Adafruit board has a STEMMA QT socket and a 5-pin header carrying the
-same nets. Either works. No cable comes with the board, so the colours
-below are the jumper wires chosen for the built units.
-
-| XIAO | Adafruit SHT45 | Header pin | wire color |
-|---|---|---|---|
-| *switched 3.3 V* | VIN | 1 | red — through the rail switch, below |
-| — | 3Vo | 2 | leave unconnected — it is an output |
-| GND | GND | 3 | black |
-| D5 | SCL | 4 | white |
-| D4 | SDA | 5 | blue |
-
-**Power the module at VIN, not at 3Vo.** 3Vo is the output of the
-board's own regulator; back-feeding it leaves the host-side level
-shifter and its pull-ups unpowered.
 
 No external pull-up resistors are needed. The Adafruit board carries
 10 kΩ on both sides of its level shifter, and the Waveshare BMP390
@@ -154,15 +184,9 @@ standby is likewise unmeasured, and would otherwise have been the
 largest item in the indoor unit's budget (§16.4).
 
 The circuit is the receiver's load switch, unchanged — a P-channel MOSFET
-as a high-side switch, AO3401A, DMG2301L or similar:
+as a high-side switch, wired as in *Wiring Tables*.
 
-| MOSFET | Connect to | wire color |
-|---|---|---|
-| Source | 3.3 V rail (regulator output) | red |
-| Drain | sensor module VIN | red |
-| Gate | **D3**, plus a 100 kΩ resistor from gate up to 3.3 V | blue |
-
-The pull-up is what makes it default to off. A floating gate sits at
+The 100 kΩ gate pull-up is what makes it default to off. A floating gate sits at
 3.3 V, Vgs = 0, switch off — so the sensor is unpowered through reset,
 brownout and the whole of boot, and firmware has to ask for it. Driving
 D3 LOW turns it on.
@@ -189,7 +213,7 @@ node, which this design leaves unconnected
 So the pack is divided down into D1:
 
 ``` text
-pack + ----[ 4.7 MΩ ]----+----+---- D1 / AIN1 (grey wire)
+pack + ----[ 4.7 MΩ ]----+----+---- D1 / AIN1
                          |    |
                   [ 4.7 MΩ ]  [ 100 nF ]
                          |    |

@@ -43,7 +43,8 @@ float readDieTemperatureC() {
 // or collapsing rail is exactly what kills an outdoor node), but it will not
 // tell you "60 % remaining". A real state-of-charge reading needs the voltage
 // *before* the regulator, which needs a divider on one of A0..A5 and so falls
-// outside the on-board-only constraint.
+// outside the on-board-only constraint. The transmitters have one, on D1, read
+// by firmware/experiments-tx/src/pack.cpp.
 //
 // (The XIAO does have an on-board divider on P0.31, readable as
 // analogRead(PIN_VBAT), but it sits on the BAT pad's charger node, which this

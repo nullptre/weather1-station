@@ -6,6 +6,7 @@
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
 #include "sense.h"      // Sense-only IMU + microphone, held off at their rails
 #include "sht45.h"      // I2C temperature/humidity sensor: one reading per cycle
+#include "pack.h"       // battery pack voltage, through the divider on D1
 
 // --- Experiment: periodic low-power sleep ------------------------------------
 //
@@ -122,6 +123,10 @@ void setup() {
     // summary (reset reason, rail voltage, die temperature, USB).
     telemetryBegin();
 
+    // The pack's own voltage, ahead of the regulator. Reads through the ADC
+    // configuration telemetryBegin() has just set up.
+    packBegin();
+
     // Wake the on-board flash and identify it once, printing what it found. A
     // missing chip is reported and then skipped, never waited on.
     flashBegin();
@@ -213,6 +218,7 @@ void loop() {
                   (unsigned long)cycle, (unsigned long)(millis() - sleep_start));
 
     telemetryReport(cycle);
+    packReport(cycle);
 }
 
 // Measuring the saving: while the USB cable is plugged in you will NOT see
@@ -225,6 +231,10 @@ void loop() {
 // for the ~25 ms of each reading, so idle should come back to the board's own
 // figure rather than the module's ~180 uA. The note at the end of sht45.cpp
 // has the numbers to compare against and what each different result means.
+//
+// The pack voltage divider on D1 draws ~0.5 uA of its own, continuously and
+// straight from the pack, ahead of the regulator: a meter in the pack lead
+// counts it, a meter in the 3V3 feed never sees it.
 //
 // The Sense board's IMU and microphone are switched off in setup(); see
 // senseChipsPowerOff() in sense.cpp. How much that is worth is still unmeasured,

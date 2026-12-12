@@ -68,8 +68,8 @@ serial console runs over native USB CDC rather than UART1.
 
 | XIAO | CC1101 | Note | wire |
 |---|---|---|---|
-| 3V3 | VCC | **3.3 V only** — not 5 V tolerant, supply or signals | black |
-| GND | GND | | red |
+| 3V3 | VCC | **3.3 V only** — not 5 V tolerant, supply or signals | red |
+| GND | GND | | black |
 | D8 | SCK | shared with the e-paper | gray |
 | D9 | MISO — also labelled SO or GDO1 | not shared | green |
 | D10 | MOSI — also labelled SI | shared with the e-paper | purple |

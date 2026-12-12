@@ -84,7 +84,7 @@ over native USB CDC, not UART1.
 | GND | GND | | black |
 | D8 | SCK | | grey |
 | D9 | MISO — also labelled SO or GDO1 | | green |
-| D10 | MOSI — also labelled SI | | violet |
+| D10 | MOSI — also labelled SI | | purple |
 | D7 | CSN | | orange |
 | D6 | GDO0 | packet sent, so the MCU sleeps through TX. A transmitter never receives ([`arrival-tracking.md`](arrival-tracking.md)), so the pin has only this one meaning | brown |
 | D2 | GDO2 | only if fitted — see *Open Items* | yellow |
@@ -156,11 +156,11 @@ largest item in the indoor unit's budget (§16.4).
 The circuit is the receiver's load switch, unchanged — a P-channel MOSFET
 as a high-side switch, AO3401A, DMG2301L or similar:
 
-| MOSFET | Connect to |
-|---|---|
-| Source | 3.3 V rail (regulator output) |
-| Drain | sensor module VIN |
-| Gate | **D3**, plus a 100 kΩ resistor from gate up to 3.3 V |
+| MOSFET | Connect to | wire color |
+|---|---|---|
+| Source | 3.3 V rail (regulator output) | red |
+| Drain | sensor module VIN | red |
+| Gate | **D3**, plus a 100 kΩ resistor from gate up to 3.3 V | blue |
 
 The pull-up is what makes it default to off. A floating gate sits at
 3.3 V, Vgs = 0, switch off — so the sensor is unpowered through reset,
@@ -189,7 +189,7 @@ node, which this design leaves unconnected
 So the pack is divided down into D1:
 
 ``` text
-pack + ----[ 4.7 MΩ ]----+----+---- D1 / AIN1
+pack + ----[ 4.7 MΩ ]----+----+---- D1 / AIN1 (grey wire)
                          |    |
                   [ 4.7 MΩ ]  [ 100 nF ]
                          |    |

@@ -21,8 +21,10 @@ static const Ticks SCHEDULE_TICKS_PER_SECOND = 1024;
 // How long after each deadline the packet goes out. It has to exceed the
 // longest measurement path, so the measurement never moves the transmit
 // instant (_spec/arrival-tracking.md, "Sizing the Window — Measured, Not
-// Assumed"). 64 ticks is 62.5 ms, against roughly 35 ms for the SHT45's rail
-// settle, conversion and four retries.
+// Assumed"). 64 ticks is 62.5 ms: nearly three times the 22 ticks a
+// measurement takes on the bench (rail settle and one SHT45 conversion), and
+// above the roughly 35 ms of the worst case, four retries. The MCU sleeps
+// through it, so the margin costs nothing.
 static const Ticks SCHEDULE_TRANSMIT_OFFSET = 64;
 
 // Set the interval. Call once, at boot.

@@ -33,7 +33,7 @@ output or meter reading back. Nothing here uploads to a board on its own.
 - [ ] 6.2 Bench: on the pack with USB disconnected, measure the current at the 3V3 feed between cycles; verify it is within the ~5 µA idle budget of `_spec/hardware-architecture.md` §16.4, and record the figure as a measurement log in `_spec/lessons-learned/` with its conditions.
 - [ ] 6.3 Bench: with a temporary, uncommitted hang added after a few cycles, verify the transmitter resets within two intervals and its next boot log and packets report reset reason 2 (watchdog).
 - [ ] 6.4 Bench: upload a new build while `tx` is running with its watchdog started; verify the upload completes, and replace "whether it keeps running into the bootloader is unverified" in `_spec/hardware-architecture.md` §19 with what was observed.
-- [ ] 6.5 Set OFFSET from the measurement durations in the 6.1 logs, keeping at least twice the longest observed; remove the matching Open Question from design.md; verify `pio test -e native` still passes.
+- [x] 6.5 Set OFFSET from the measurement durations in the 6.1 logs, keeping at least twice the longest observed; remove the matching Open Question from design.md; verify `pio test -e native` still passes.
 - [ ] 6.6 Set `CYCLE_INTERVAL_S` in `firmware/shared/interval.h` back from the bench's 30 s to the 300 s the `tx-cycle` spec requires, and drop "30 s while the boards are tested on the bench" from its comment; verify `pio run -e tx` builds and `pio test -e native` passes.
 
 ## 7. Retire experiments-tx

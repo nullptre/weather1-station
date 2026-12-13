@@ -92,10 +92,11 @@ between. Overrun is detected before the second wait by the signed difference
 FreeRTOS on this core returns nothing that would say so
 (`_spec/lessons-learned/time-is-counted-in-ticks.md`).
 
-`OFFSET` starts at 64 ticks (62.5 ms) against a worst-case measurement path of
-roughly 35 ms — rail settle 10 ms, conversion 12 ms, up to four 2 ms retries,
-bus traffic. The report carries each cycle's measurement duration, so the
-margin is visible in every bench log; the value is fixed from those logs.
+`OFFSET` is 64 ticks (62.5 ms). The first bench logs measured 22 ticks per
+measurement — rail settle 10 ms, conversion 12 ms, first attempt every time —
+so it keeps nearly three times the longest observed, and stays above the
+roughly 35 ms of the worst case, four 2 ms retries. The report carries each
+cycle's measurement duration, so the margin stays visible in every log.
 
 ### Watchdog
 
@@ -169,7 +170,3 @@ OFFSET", or start the clock at `0xFFFFFF00` and run through the wrap.
    references to them are repointed.
 
 Rollback is a revert; the experiments firmware is in git.
-
-## Open Questions
-
-- The final `OFFSET`, from the first bench logs. It changes no requirement.

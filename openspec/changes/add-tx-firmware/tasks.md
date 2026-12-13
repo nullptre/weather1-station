@@ -20,7 +20,7 @@ output or meter reading back. Nothing here uploads to a board on its own.
 
 - [x] 4.1 Add `cc1101Send(payload, len)` returning a result and printing nothing, and give `cc1101Begin()` an output-power parameter defaulting to 0 dBm; make `cc1101.h` free of `Arduino.h`; keep `cc1101SendRandomPacket()` for `experiments-tx`; replace the TX-path comment that says production should sleep on GDO0 with a pointer to `_spec/hardware-architecture.md` §19 "The Cycle in Firmware"; verify both experiments environments still build.
 - [x] 4.2 Create `firmware/tx/` from copies of `experiments-tx`'s `sht45` and `pack`, reshaped to return values without printing per cycle and with `Arduino.h`-free headers; add `unit_config.h` (unit ID 0, 300 s, 0 dBm); write `main.cpp`'s boot sequence per design.md "Boot", with a compile-time check that `convert`'s `RESETREAS` masks match the nRF headers; verify `pio run -e tx` builds.
-- [ ] 4.3 Bench: flash `tx` and paste the boot log; verify it reports the radio, the flash in deep power-down, the SHT45 (or its absence), the pack voltage and the reset reason, and that boot does not wait 5 s for a serial port when USB power is absent.
+- [x] 4.3 Bench: flash `tx` and paste the boot log; verify it reports the radio, the flash in deep power-down, the SHT45 (or its absence), the pack voltage and the reset reason, and that boot does not wait 5 s for a serial port when USB power is absent.
 
 ## 5. Schedule and cycle
 
@@ -29,7 +29,7 @@ output or meter reading back. Nothing here uploads to a board on its own.
 
 ## 6. Bench verification
 
-- [ ] 6.1 Bench: with USB attached, paste at least three consecutive cycle logs; verify packets one interval apart, the measurement duration well inside OFFSET, a successful transmit outcome, sequence numbers 0, 1, 2 …, and readings that match the room.
+- [x] 6.1 Bench: with USB attached, paste at least three consecutive cycle logs; verify packets one interval apart, the measurement duration well inside OFFSET, a successful transmit outcome, sequence numbers 0, 1, 2 …, and readings that match the room.
 - [ ] 6.2 Bench: on the pack with USB disconnected, measure the current at the 3V3 feed between cycles; verify it is within the ~5 µA idle budget of `_spec/hardware-architecture.md` §16.4, and record the figure as a measurement log in `_spec/lessons-learned/` with its conditions.
 - [ ] 6.3 Bench: with a temporary, uncommitted hang added after a few cycles, verify the transmitter resets within two intervals and its next boot log and packets report reset reason 2 (watchdog).
 - [ ] 6.4 Bench: upload a new build while `tx` is running with its watchdog started; verify the upload completes, and replace "whether it keeps running into the bootloader is unverified" in `_spec/hardware-architecture.md` §19 with what was observed.

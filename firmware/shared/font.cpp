@@ -1,6 +1,7 @@
-// DejaVu Sans Mono rasterised to 9 x 16 pixels, printable ASCII 0x20..0x7E.
+// DejaVu Sans Mono rasterised to 9 x 16 pixels, printable ASCII 0x20..0x7E and
+// the degree sign at 0x7F.
 //
-// Provenance: DejaVu Sans Mono 2.37, the Bitstream Vera derivative that ships
+// Provenance: DejaVu Sans Mono 2.35, the Bitstream Vera derivative that ships
 // with matplotlib. Chosen over a ready-made bitmap font because nothing in the
 // 16-row family was narrower than 11 px, and over the other monospaced faces on
 // hand because its TrueType hinting is tuned for exactly this: small sizes,
@@ -22,14 +23,15 @@
 //   kind.
 //
 // How to regenerate, because the numbers below are not obvious and the recipe
-// is not recoverable from them: render each of the 95 characters with FreeType
-// at em size 15, monochrome (Pillow mode '1', which disables antialiasing and
-// leaves the hinting on), anchored 'ls' so every glyph shares one baseline.
-// Take the bounding box of the ink over the whole set -- 9 x 16, and the
-// advance is also 9 -- and cut every glyph to that same box. Alignment to the
-// shared baseline is the part that matters: cutting each glyph to its own
-// bounding box instead would rest every character on its own floor and make the
-// line of text ripple.
+// is not recoverable from them: render each of the 95 characters, and the
+// degree sign (U+00B0) after them, with FreeType at em size 15, monochrome
+// (Pillow mode '1', which disables antialiasing and leaves the hinting on),
+// anchored 'ls' so every glyph shares one baseline. Take the bounding box of
+// the ink over the whole set -- 9 x 16, and the advance is also 9 -- and cut
+// every glyph to that same box. Alignment to the shared baseline is the part
+// that matters: cutting each glyph to its own bounding box instead would rest
+// every character on its own floor and make the line of text ripple. The degree
+// sign is stored at 0x7F, right after '~', so the range stays contiguous.
 //
 // The comment beside each row is the glyph itself, which is what makes a wrong
 // offset or a dropped byte visible by reading rather than by refreshing a panel.
@@ -1748,4 +1750,25 @@ const uint8_t FONT_DEJAVU_9X16[FONT_GLYPHS * FONT_ROW_BYTES * FONT_HEIGHT] =
 	0x00, 0x00, //          
 	0x00, 0x00, //          
 
+	// @3040 '°' (9 pixels wide)
+	0x00, 0x00, //          
+	0x1C, 0x00, //    ###   
+	0x22, 0x00, //   #   #  
+	0x22, 0x00, //   #   #  
+	0x22, 0x00, //   #   #  
+	0x1C, 0x00, //    ###   
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+	0x00, 0x00, //          
+
 };
+
+const Font FONT_TEXT = {FONT_DEJAVU_9X16, FONT_WIDTH, FONT_HEIGHT, FONT_ROW_BYTES,
+                        FONT_BASELINE, FONT_FIRST, FONT_LAST};

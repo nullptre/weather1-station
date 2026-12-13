@@ -23,7 +23,7 @@ back or report what the panel and LED did. Nothing here uploads to a board on it
     message. Restore it, and `git diff firmware/shared/interval.h` is empty.
   - `grep -n -e "100 ms" -e "1 percent" -e "11.5 s" -e "blink" firmware/experiments-rx/src/main.cpp`
     finds nothing that describes the old cycle.
-- [ ] 1.2 Delete `telemetryVisualizeLed()` from `firmware/shared/telemetry.cpp` and
+- [x] 1.2 Delete `telemetryVisualizeLed()` from `firmware/shared/telemetry.cpp` and
   `telemetry.h`: its band and blink constants, its `ledChannel()` helper, its `#if
   CFG_DEBUG` blocks, the header paragraph that describes it, and the two closing paragraphs
   in `telemetry.cpp` about its cost and `CFG_DEBUG`. Keep the POFCON paragraph.

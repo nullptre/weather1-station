@@ -8,10 +8,6 @@
 // and no GPIO pins. Everything here is polled on demand and leaves its
 // peripheral disabled afterwards, so none of it costs standing current.
 //
-// The one output that is not a reading is telemetryVisualizeLed(), which does
-// use GPIO: it blinks the same rail voltage out on the built-in LED for a board
-// running with nothing attached to its serial port.
-//
 // What this board can and cannot measure about its own power:
 //
 //   Supply voltage  -- YES, and it is nearly free. The SAADC has an internal
@@ -42,20 +38,6 @@ void telemetryBegin();
 
 // Print one line of current telemetry. Cheap enough to call every cycle.
 void telemetryReport(uint32_t cycle);
-
-// Show the same rail voltage on the built-in LED, for a node with no serial
-// monitor attached. The red channel blinks once per 500 mV band, counting down
-// from 3 V: 5 blinks above 3.0 V, 4 above 2.5, 3 above 2.0, 2 above 1.5, 1
-// above 1.0, none below. A single blue blink then closes the sequence, so a low
-// count cannot be mistaken for one that has not started yet.
-//
-// Blocks for up to ~2.5 s with the LED lit for about 1 s of it, which costs
-// more current than everything else in this module put together. It is
-// therefore a debug-build output: at CFG_DEBUG=0 it does not exist at all, so
-// callers have to guard the call the same way.
-#if CFG_DEBUG
-void telemetryVisualizeLed();
-#endif
 
 // Individual readings, for callers that want the values rather than a log line
 // (a radio packet, the display, a brownout decision).

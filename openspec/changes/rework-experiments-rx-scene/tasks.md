@@ -52,7 +52,7 @@ the three builds passing, so each one can be its own commit.
   - `git diff firmware/shared/font.cpp` adds the one glyph and the header lines, and changes
     none of the other 95 glyphs; the table is 96 × 32 = 3072 bytes.
   - `pio run -e experiments-rx` and `pio run -e tx` build, and `pio test -e native` passes.
-- [ ] 2.3 In `firmware/shared/font.h`, add the `Font` descriptor and define `FONT_TEXT` and
+- [x] 2.3 In `firmware/shared/font.h`, add the `Font` descriptor and define `FONT_TEXT` and
   `FONT_DIGITS` (design.md). Each table keeps a declared size built from its own constants.
   Switch `drawChar()` in `epaper.cpp` to take a `const Font &`, so a character outside the
   font's range advances one blank cell. The text scene still draws exactly as before.

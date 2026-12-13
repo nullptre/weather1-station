@@ -85,8 +85,8 @@ static uint8_t frame[ROW_BYTES * EPD_HEIGHT];
 // what is left over: 11 px each side, 6 px at the top.
 static const uint16_t MARGIN_X  = 11;
 static const uint16_t MARGIN_Y  = 6;
-static const uint16_t COL_W     = FONT_WIDTH;        // the cell is the advance
-static const uint16_t LINE_H    = FONT_HEIGHT + 6;   // 16 px cell + 6 px leading
+static const uint16_t COL_W     = FONT_TEXT.width;       // the cell is the advance
+static const uint16_t LINE_H    = FONT_TEXT.height + 6;  // 16 px cell + 6 px leading
 static const uint8_t  MAX_COLS  = (EPD_WIDTH - 2 * MARGIN_X) / COL_W;    // 42
 static const uint8_t  MAX_LINES = (EPD_HEIGHT - MARGIN_Y) / LINE_H;      // 13
 
@@ -431,15 +431,18 @@ static void drawBlackRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
 // characters apart, and the last rows carry the descenders of g, j, p, q and y
 // and the tails of the comma and semicolon — stopping at the lowest row a
 // capital letter sets turns a 'y' into something very close to a 'v'.
-static void drawChar(uint16_t x, uint16_t y, char c) {
-    if (c < FONT_FIRST || c > FONT_LAST) {
-        c = '?';
+//
+// A character the font does not carry draws nothing, so the caller's advance
+// leaves a blank cell: that is how a space works in the digit font.
+static void drawChar(uint16_t x, uint16_t y, char c, const Font &font) {
+    if (c < font.first || c > font.last) {
+        return;
     }
     const uint8_t *glyph =
-        &FONT_DEJAVU_9X16[(uint8_t)(c - FONT_FIRST) * FONT_ROW_BYTES * FONT_HEIGHT];
-    for (uint8_t row = 0; row < FONT_HEIGHT; row++) {
-        const uint8_t *bits = &glyph[row * FONT_ROW_BYTES];
-        for (uint8_t col = 0; col < FONT_WIDTH; col++) {
+        &font.glyphs[(uint8_t)(c - font.first) * font.row_bytes * font.height];
+    for (uint8_t row = 0; row < font.height; row++) {
+        const uint8_t *bits = &glyph[row * font.row_bytes];
+        for (uint8_t col = 0; col < font.width; col++) {
             if (bits[col >> 3] & (uint8_t)(0x80 >> (col & 7))) {
                 drawBlackPixel(x + col, y + row);
             }
@@ -450,7 +453,7 @@ static void drawChar(uint16_t x, uint16_t y, char c) {
 static void drawLine(uint8_t index, const char *text) {
     const uint16_t y = MARGIN_Y + index * LINE_H;
     for (uint8_t col = 0; col < MAX_COLS && text[col] != '\0'; col++) {
-        drawChar(MARGIN_X + col * COL_W, y, text[col]);
+        drawChar(MARGIN_X + col * COL_W, y, text[col], FONT_TEXT);
     }
 }
 
@@ -514,7 +517,7 @@ static bool refresh(const char *const *lines, uint8_t count, bool inverted) {
     if (count > 1) {
         // A rule under the heading, centred in the leading between the first
         // cell and the second so it touches neither, descenders included.
-        drawBlackRect(MARGIN_X, MARGIN_Y + FONT_HEIGHT + 2,
+        drawBlackRect(MARGIN_X, MARGIN_Y + FONT_TEXT.height + 2,
                       EPD_WIDTH - 2 * MARGIN_X, 2);
     }
     if (inverted) {

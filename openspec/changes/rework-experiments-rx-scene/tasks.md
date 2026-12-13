@@ -66,7 +66,7 @@ the three builds passing, so each one can be its own commit.
 
 ## 3. The drawing interface and the new scene
 
-- [ ] 3.1 In `epaper.h` and `epaper.cpp`, add `epaperClear()`, `epaperDrawText()`,
+- [x] 3.1 In `epaper.h` and `epaper.cpp`, add `epaperClear()`, `epaperDrawText()`,
   `epaperFillRect()` and `epaperShow()`, and move the panel size into the header as
   `EPAPER_WIDTH` and `EPAPER_HEIGHT` (design.md, "The sketch draws the scene"):
   - `epaperShow()` is today's `refresh()` minus the drawing.

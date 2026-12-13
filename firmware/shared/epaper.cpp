@@ -57,9 +57,7 @@ static const uint8_t SSD1683_RAM_X_COUNTER   = 0x4E;
 static const uint8_t SSD1683_RAM_Y_COUNTER   = 0x4F;
 
 // --- Geometry and layout ------------------------------------------------------
-static const uint16_t EPD_WIDTH  = 400;
-static const uint16_t EPD_HEIGHT = 300;
-static const uint16_t ROW_BYTES  = EPD_WIDTH / 8;  // 50
+static const uint16_t ROW_BYTES = EPAPER_WIDTH / 8;  // 50
 
 // The framebuffer. 15 kB of the nRF52840's 256 kB, which buys the ability to
 // compose a whole scene before any of it goes to the panel — the alternative,
@@ -70,7 +68,7 @@ static const uint16_t ROW_BYTES  = EPD_WIDTH / 8;  // 50
 // an EasyDMA peripheral and EasyDMA cannot address flash, so a burst from a
 // `const` table would silently transfer nothing at all. See
 // _spec/lessons-learned/cc1101-over-nrf52840-spi.md section 2.
-static uint8_t frame[ROW_BYTES * EPD_HEIGHT];
+static uint8_t frame[ROW_BYTES * EPAPER_HEIGHT];
 
 // Characters advance by exactly the cell width, because the cell was cut to the
 // ink: a handful of glyphs (# % W Y w and the underscore) reach one edge or the
@@ -85,10 +83,8 @@ static uint8_t frame[ROW_BYTES * EPD_HEIGHT];
 // what is left over: 11 px each side, 6 px at the top.
 static const uint16_t MARGIN_X  = 11;
 static const uint16_t MARGIN_Y  = 6;
-static const uint16_t COL_W     = FONT_TEXT.width;       // the cell is the advance
 static const uint16_t LINE_H    = FONT_TEXT.height + 6;  // 16 px cell + 6 px leading
-static const uint8_t  MAX_COLS  = (EPD_WIDTH - 2 * MARGIN_X) / COL_W;    // 42
-static const uint8_t  MAX_LINES = (EPD_HEIGHT - MARGIN_Y) / LINE_H;      // 13
+static const uint8_t  MAX_LINES = (EPAPER_HEIGHT - MARGIN_Y) / LINE_H;      // 13
 
 // The manufacturer's minimum interval between refreshes. Violating it destroys
 // the panel permanently (_spec/hardware-architecture.md section 11), which is
@@ -225,13 +221,13 @@ static void setRamWindowFullScreen() {
 
     writeCommand(SSD1683_RAM_X_RANGE);
     writeData(0);
-    writeData((EPD_WIDTH - 1) / 8);
+    writeData((EPAPER_WIDTH - 1) / 8);
 
     writeCommand(SSD1683_RAM_Y_RANGE);
     writeData(0);
     writeData(0);
-    writeData((EPD_HEIGHT - 1) % 256);
-    writeData((EPD_HEIGHT - 1) / 256);
+    writeData((EPAPER_HEIGHT - 1) % 256);
+    writeData((EPAPER_HEIGHT - 1) / 256);
 
     writeCommand(SSD1683_RAM_X_COUNTER);
     writeData(0);
@@ -301,8 +297,8 @@ static bool bringUp(bool report) {
     writeData(0x05);
 
     writeCommand(SSD1683_DRIVER_OUTPUT);
-    writeData((EPD_HEIGHT - 1) % 256);  // 299 = 0x012B, low byte first
-    writeData((EPD_HEIGHT - 1) / 256);
+    writeData((EPAPER_HEIGHT - 1) % 256);  // 299 = 0x012B, low byte first
+    writeData((EPAPER_HEIGHT - 1) / 256);
     writeData(0x00);  // scan forward, no interlace
 
     // Selects the controller's built-in temperature sensor. The full-update
@@ -389,7 +385,7 @@ static void abortAndSleep() {
 //
 // A set bit is white and a clear bit is black, which is why the buffer starts
 // as 0xFF and drawing clears bits. The leftmost pixel of a byte is bit 7.
-static void clearFrame() {
+void epaperClear() {
     memset(frame, 0xFF, sizeof(frame));
 }
 
@@ -404,13 +400,13 @@ static void invertFrame() {
 }
 
 static void drawBlackPixel(uint16_t x, uint16_t y) {
-    if (x >= EPD_WIDTH || y >= EPD_HEIGHT) {
+    if (x >= EPAPER_WIDTH || y >= EPAPER_HEIGHT) {
         return;
     }
     frame[y * ROW_BYTES + (x >> 3)] &= (uint8_t)~(0x80 >> (x & 7));
 }
 
-static void drawBlackRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
     for (uint16_t dy = 0; dy < h; dy++) {
         for (uint16_t dx = 0; dx < w; dx++) {
             drawBlackPixel(x + dx, y + dy);
@@ -450,11 +446,16 @@ static void drawChar(uint16_t x, uint16_t y, char c, const Font &font) {
     }
 }
 
-static void drawLine(uint8_t index, const char *text) {
-    const uint16_t y = MARGIN_Y + index * LINE_H;
-    for (uint8_t col = 0; col < MAX_COLS && text[col] != '\0'; col++) {
-        drawChar(MARGIN_X + col * COL_W, y, text[col], FONT_TEXT);
+uint16_t epaperDrawText(uint16_t x, uint16_t y, const char *text, const Font &font) {
+    for (; *text != '\0'; text++) {
+        drawChar(x, y, *text, font);
+        x += font.width;
     }
+    return x;
+}
+
+static void drawLine(uint8_t index, const char *text) {
+    epaperDrawText(MARGIN_X, MARGIN_Y + index * LINE_H, text, FONT_TEXT);
 }
 
 // --- Public interface ---------------------------------------------------------
@@ -495,31 +496,18 @@ bool epaperBegin() {
     Serial.println("e-paper: BUSY D0, RST D1, CS D3, DC D5");
     Serial.printf("e-paper: SSD1683 %ux%u answered, asleep and parked; "
                   "first refresh in %lu s\n",
-                  EPD_WIDTH, EPD_HEIGHT,
+                  EPAPER_WIDTH, EPAPER_HEIGHT,
                   (unsigned long)(epaperMsUntilRefreshAllowed() / 1000));
     return true;
 }
 
 // One refresh: wake the panel, initialise, fill both RAM planes, run the update,
 // sleep the panel and park it again.
-static bool refresh(const char *const *lines, uint8_t count, bool inverted) {
+bool epaperShow(bool inverted) {
     if (!present || epaperMsUntilRefreshAllowed() != 0) {
         return false;
     }
 
-    clearFrame();
-    if (count > MAX_LINES) {
-        count = MAX_LINES;
-    }
-    for (uint8_t i = 0; i < count; i++) {
-        drawLine(i, lines[i]);
-    }
-    if (count > 1) {
-        // A rule under the heading, centred in the leading between the first
-        // cell and the second so it touches neither, descenders included.
-        drawBlackRect(MARGIN_X, MARGIN_Y + FONT_TEXT.height + 2,
-                      EPD_WIDTH - 2 * MARGIN_X, 2);
-    }
     if (inverted) {
         invertFrame();
     }
@@ -564,14 +552,26 @@ static bool refresh(const char *const *lines, uint8_t count, bool inverted) {
         return false;
     }
 
-    Serial.printf("e-paper: refreshed %u lines in %lu ms, panel asleep "
-                  "and parked\n",
-                  count, (unsigned long)(last_refresh_ms - start));
+    Serial.printf("e-paper: refreshed in %lu ms, panel asleep and parked\n",
+                  (unsigned long)(last_refresh_ms - start));
     return true;
 }
 
 bool epaperShowLines(const char *const *lines, uint8_t count, bool inverted) {
-    return refresh(lines, count, inverted);
+    epaperClear();
+    if (count > MAX_LINES) {
+        count = MAX_LINES;
+    }
+    for (uint8_t i = 0; i < count; i++) {
+        drawLine(i, lines[i]);
+    }
+    if (count > 1) {
+        // A rule under the heading, centred in the leading between the first
+        // cell and the second so it touches neither, descenders included.
+        epaperFillRect(MARGIN_X, MARGIN_Y + FONT_TEXT.height + 2,
+                       EPAPER_WIDTH - 2 * MARGIN_X, 2);
+    }
+    return epaperShow(inverted);
 }
 
 // What a refresh costs, and why the interval is a power decision as much as a

@@ -2,20 +2,22 @@
 
 #include <Arduino.h>
 
+#include "font.h"
+
 // --- Waveshare 4.2-inch e-paper panel ----------------------------------------
 //
 // Receiver-only: the panel is the receiver's whole user interface, and a
 // transmitter has none (_spec/receiver-wiring.md). 400 x 300 pixels, black and
-// white, driven straight over SPI with a 9 x 16 bitmap font (font.h) — no
-// graphics library.
+// white, driven straight over SPI with the bitmap fonts in font.h — no graphics
+// library.
 //
 // The module owns three things a caller must not have to remember:
 //
 //   1. The 180 s minimum between refreshes. Refreshing sooner destroys the
 //      panel permanently (_spec/hardware-architecture.md section 11), so the
-//      interval is enforced here rather than by the caller. epaperShowLines()
-//      is safe to call every cycle; it returns false and draws nothing when it
-//      is too soon.
+//      interval is enforced here rather than by the caller. epaperShow() is
+//      safe to call every cycle; it returns false and leaves the panel alone
+//      when it is too soon.
 //   2. The deep-sleep command at the end of every refresh, for the same reason.
 //      There is no way to leave the panel awake through this interface.
 //   3. Parking the panel between refreshes. It stays on the permanent 3.3 V
@@ -32,11 +34,15 @@
 // high, and the radio must be deselected before the panel drives the shared
 // clock.
 
+// The panel in pixels, which a scene is laid out against.
+static const uint16_t EPAPER_WIDTH  = 400;
+static const uint16_t EPAPER_HEIGHT = 300;
+
 // Reset the panel, run the SSD1683 initialisation and check that it answers,
 // then put it back to sleep and park it. Prints what it found.
 //
-// Deliberately does not refresh: see epaperShowLines() for why the first
-// refresh has to wait 180 s after boot.
+// Deliberately does not refresh: see epaperShow() for why the first refresh
+// has to wait 180 s after boot.
 //
 // Safe to call with no panel wired — it reports the absence and every later
 // call becomes a no-op rather than a hang. Returns true if a panel answered.
@@ -50,9 +56,27 @@ bool epaperPresent();
 // across a reset too.
 uint32_t epaperMsUntilRefreshAllowed();
 
-// Draw up to 13 lines of text, up to 42 characters each, and refresh the panel:
-// wake it, initialise, write the frame, run a full update, sleep the panel and
-// park it again. Takes roughly two seconds, most of it waiting on BUSY.
+// --- Drawing a scene ----------------------------------------------------------
+//
+// A scene is drawn into the driver's framebuffer and then shown with
+// epaperShow(). The drawing calls only write into the framebuffer, never to
+// the panel or the bus. Anything drawn off the panel is clipped.
+
+// Start a scene: all white.
+void epaperClear();
+
+// Draw `text` one cell per character, the first cell's top-left corner at
+// (x, y), and return the x just past the last cell. The font's baseline is
+// font.baseline rows below y. A character the font does not carry leaves a
+// blank cell.
+uint16_t epaperDrawText(uint16_t x, uint16_t y, const char *text, const Font &font);
+
+// Fill a rectangle with black.
+void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
+
+// Show the scene drawn since epaperClear(): wake the panel, initialise, write
+// the frame, run a full update, sleep the panel and park it again. Takes
+// roughly two seconds, most of it waiting on BUSY.
 //
 // With `inverted`, the whole scene is flipped: white text on a black
 // background, margins and all. It costs exactly what an ordinary refresh costs
@@ -61,5 +85,9 @@ uint32_t epaperMsUntilRefreshAllowed();
 // Returns false without touching the panel when it is absent or when fewer
 // than 180 s have passed since the last refresh — which is the normal case for
 // most cycles, not an error.
+bool epaperShow(bool inverted = false);
+
+// Draw up to 13 lines of text, up to 42 characters each, in the text font,
+// and show them with epaperShow().
 bool epaperShowLines(const char *const *lines, uint8_t count,
                      bool inverted = false);

@@ -28,8 +28,9 @@
 >     They are hardware-identical, so boot-time probing cannot assign a
 >     device ID, and a transmitter never receives
 >     ([`arrival-tracking.md`](arrival-tracking.md)) so nothing can be
->     assigned over the air either. It must be resolved before either
->     unit is flashed.
+>     assigned over the air either. Until it is resolved every
+>     transmitter sends unit ID 0, which is enough while there is no
+>     receiver; resolving it means reflashing every transmitter.
 
 ## 1. Project Overview
 
@@ -1336,22 +1337,22 @@ pin assignment.
 
 The transmitters operate periodically rather than continuously.
 
-Typical cycle:
+One cycle:
 
 ``` text
-sleep
+sleep until deadline D(n) = D(0) + n x interval    (absolute, in RTC ticks)
   |
-RTC wake
+power the sensor rail, read whichever sensors were found at boot, rail off
   |
-read whichever sensors were found at boot
+read the pack voltage, build the packet
   |
-wake CC1101
+sleep until D(n) + fixed offset
   |
-transmit packet
+wake CC1101, transmit the packet, CC1101 sleep
   |
-CC1101 sleep
+feed the watchdog, print the cycle's log if USB is attached
   |
-MCU sleep
+back to the top, for D(n+1)
 ```
 
 **There is no listening step, and no branch in that cycle depends on
@@ -1370,6 +1371,50 @@ regulator's quiescent current is the single largest term in the budget
 (§16.5), and the cycle must not cold-boot — every extra 100 ms of wake
 time per cycle costs ~2 µA, nearly half the entire idle budget. Sleep in
 System ON with RTC wake, and keep the wake path short.
+
+### The Cycle in Firmware
+
+What the diagram does not show, and why:
+
+-   **Deadlines are absolute.** Each wake is reached with
+    `vTaskDelayUntil()` from an anchor that advances by exactly one
+    interval, never by a sleep started after the work — so the period is
+    exact whatever the work costs. They are counted in FreeRTOS ticks,
+    not `millis()`: the tick count wraps every 48.5 days, and `millis()`
+    jumps there instead of wrapping
+    (`lessons-learned/time-is-counted-in-ticks.md`).
+-   **The packet goes out at a fixed offset after the deadline**, not
+    when the reading is ready, so nothing the measurement does moves the
+    arrival the receiver predicts
+    ([`arrival-tracking.md`](arrival-tracking.md), *Sizing the Window*).
+    If a measurement ever runs past the offset, the packet goes out late
+    and the log says so. The first packet leaves right after boot.
+-   **The radio is the only reason to skip a packet.** A sensor that was
+    not found at boot, or that fails this cycle, makes the packet smaller
+    and never stops it: the receiver's tracking needs the arrival more
+    than the value.
+-   **GDO0 is polled during the transmission, not slept on.** Startup
+    plus air time is ~6 ms at ~6 mA, about 36 µA·s per cycle; sleeping
+    through it would save at most ~0.12 µA averaged, under 2 % of the
+    ~6.2 µA rail load (§16.4), for an interrupt handler, a timeout path
+    and a GPIOTE channel to arm and disarm every cycle. A transmitter's
+    life is set by its cells' shelf life rather than its drain (§16.4),
+    so those microamps buy nothing.
+-   **The watchdog runs through sleep.** One that pauses while the CPU
+    sleeps never fires on the hang that matters — firmware stuck asleep
+    with nothing left to wake it. It runs in sleep, pauses only while a
+    debugger has the CPU halted, times out after two intervals, and is
+    fed once per cycle after the radio is back in SLEEP, whether or not
+    the packet went out, so a dead radio module does not become a reboot
+    every ten minutes. Once started it cannot be stopped short of a
+    reset; whether it keeps running into the bootloader is unverified,
+    and with a timeout of minutes an upload finishes first either way.
+-   **Nothing is printed before the packet is out.** The cycle's log goes
+    to USB after the transmission, so an attached serial monitor cannot
+    move the transmit instant. There is no LED: outdoors nobody looks at
+    it.
+-   **The flash chip is touched only at boot**, to identify it and send it
+    to deep power-down, where it stays (§16.4).
 
 ### Transmission Intervals
 
@@ -1399,9 +1444,10 @@ other at a fixed rate that no temperature can stall: a crossing roughly
 every 25 h, costing a packet or two out of the 288 each unit sends a
 day.
 
-Only the **device ID** must be frozen before a unit is flashed, and only
-because a transmitter cannot be told one over the air. The interval
-comes from the same source, so it needs no separate mechanism.
+A transmitter cannot be told its **device ID** over the air, so the ID
+comes from whichever source §20 settles on, and the interval comes from
+the same source, needing no mechanism of its own. Until that is settled,
+every unit sends unit ID 0 on the 300 s interval (§20).
 
 ### The Indoor Transmitter — Planned, Not Built
 
@@ -1434,7 +1480,7 @@ Consequences worth stating plainly:
 
 ## 20. Radio Protocol Considerations
 
-The custom packet protocol should eventually include at least:
+Every packet carries:
 
 -   Protocol/version identifier.
 -   Transmitter ID.
@@ -1446,9 +1492,10 @@ The custom packet protocol should eventually include at least:
 -   Battery information.
 -   Error/integrity protection.
 
-The CC1101 already provides useful packet-handling features, but the
-application protocol should still make packets unambiguous and
-versionable.
+The byte layout is specified as the `radio-packet` capability in
+OpenSpec; *Why the Packet Has This Shape*, below, is the reasoning
+behind it. The CC1101 supplies the framing and the CRC, and the fields
+above are what make each packet unambiguous and versionable.
 
 **Traffic runs one way only.** Transmitters transmit and the receiver
 listens; there are no receiver-originated packet types, because a
@@ -1457,19 +1504,64 @@ transmitter has no receive path at all
 is a measurement report, which is why the list above is the whole
 protocol rather than one of several frame types.
 
-One thing must be settled before the outdoor units are flashed, because
-changing it afterwards means reflashing every unit in the system: the
-**device ID** of each transmitter, including the one reserved for the
-indoor unit (§19). Reserving them now costs nothing, and since nothing
-can be assigned over the air, this constraint does not go away on its
-own.
+One thing cannot change without reflashing every unit in the system:
+the **device ID** of each transmitter, including the one reserved for
+the indoor unit (§19). Nothing can be assigned over the air, so this
+constraint does not go away on its own.
+
+### Why the Packet Has This Shape
+
+-   **Values travel in physical units**, as fixed-point integers, not as
+    raw sensor words. The packet then describes the quantity rather than
+    the part that measured it, so a different sensor changes only the
+    transmitter. Raw words would not stay raw anyway: the BMP390's
+    pressure compensation needs 21 bytes of per-chip calibration
+    constants that cannot ride in every packet, so its value would be
+    converted on the transmitter regardless. Calibration corrections
+    stay on the receiver (§15) either way.
+-   **Humidity is signed and never clamped.** The SHT45's conversion
+    yields −6 to 119 %RH, and Sensirion suggests clamping to 0–100. The
+    receiver's calibration (§15) needs exactly the near-saturation
+    readings — fog, dew — that a clamp would flatten, so the receiver
+    clamps for display, after calibrating.
+-   **A presence mask says which values follow, in bit order.** A set
+    bit means the packet carries a valid value. A decoder reads the bits
+    it knows and ignores higher ones, so a new quantity takes the next
+    free bit with no space reserved in advance and no version bump;
+    pressure gets its bit together with the barometer (§19). The version
+    byte changes only when an existing field changes meaning.
+-   **There is no fault flag.** Why a value is missing — not fitted,
+    failed this cycle, removed — the receiver infers from the unit's
+    history, which it keeps anyway.
+-   **The sequence number is 32 bits and restarts at 0 on every boot.**
+    It never wraps in service, so a decrease always means a reboot, and
+    it also lets the receiver detect missed and duplicated packets and
+    measure the link's reliability. Sixteen bits would wrap after ~227
+    days at 300 s, and telling a wrap from a reboot would then depend on
+    elapsed time.
+-   **Every packet carries the reason for the last reset.** A brownout
+    points at the cells and a watchdog reset at the firmware — two
+    different trips outside. The core latches the register before
+    `setup()`, and `telemetry.cpp` already decodes it.
+-   **The pack voltage is sent where a divider is fitted** and left out
+    where none is. The board cannot measure its pack unaided, because
+    `analogReadVDD()` reads the *regulated* rail, which stays flat until
+    the pack is nearly gone
+    (`lessons-learned/power-budget-and-onboard-telemetry.md` §6); the
+    divider is in [`transmitter-wiring.md`](transmitter-wiring.md).
+-   **Integrity is the CC1101's hardware CRC-16**, with no CRC of our
+    own. A packet from someone else's CC1101 on TI's default sync word
+    still has to pass that CRC, the version byte and a known unit ID.
+    The default sync word stays: TI chose it for its correlation
+    properties, and a home-made one would trade those for a problem
+    nobody has observed here.
 
 ### How a Transmitter Learns Which Unit It Is — Unresolved
 
 Sensors are discovered at boot (§8), but identity is not discoverable.
 The two outdoor units are the same board carrying the same SHT45 at the
 same address, so nothing on the bus distinguishes them — and each needs
-its own device ID and its own interval (§19). Three ways to close it, in
+its own device ID and its own interval (§19). Four ways to close it, in
 order of what they cost:
 
 -   **The nRF52840's factory `DEVICEID`**, looked up in a table compiled
@@ -1494,20 +1586,10 @@ Undecided, but **bounded**: a transmitter never receives
 assign-over-the-air option to wait for. Identity has to be resolved
 before a unit is sealed into its enclosure.
 
-A monotonically increasing sequence number is particularly useful
-because the receiver can detect:
-
--   Missed packets.
--   Duplicate packets.
--   Transmitter resets.
--   Communication reliability.
-
-Battery voltage/status should also be transmitted so the receiver can
-display or log remote battery condition. This needs the pack-voltage
-divider in [`transmitter-wiring.md`](transmitter-wiring.md): the board
-cannot do it unaided, because `analogReadVDD()` reads the *regulated*
-rail, which stays flat until the pack is nearly gone
-(`lessons-learned/power-budget-and-onboard-telemetry.md` §6).
+Until then every transmitter sends **unit ID 0**, runs on the 300 s
+interval and transmits at the radio driver's 0 dBm — enough while there
+is no receiver to tell the units apart. Settling identity means
+reflashing every transmitter.
 
 ### Regulatory — Not Yet Checked
 
@@ -1524,30 +1606,35 @@ before the design is finalised. It also argues against any future
 
 Development is performed on macOS using VS Code and PlatformIO.
 
-The project can maintain separate transmitter and receiver firmware:
+One PlatformIO project builds every firmware, each as its own
+environment in `platformio.ini` and from its own directory under
+`firmware/`. A module more than one firmware uses — the radio driver,
+the flash, the on-board telemetry, the packet codec — lives in
+`firmware/shared/`. A module only transmitters use, such as the SHT45
+driver, lives with the transmitter firmware instead, because a receiver
+must never bring up I²C ([`receiver-wiring.md`](receiver-wiring.md)).
 
-``` text
-weather-station/
-├── rx/
-├── tx/
-└── ...
-```
+### Host Tests Check the Logic, the Bench Checks the Hardware
 
-Alternatively, a common PlatformIO project can define multiple
-environments if sharing code becomes important.
+Code that only computes — the packet codec, the unit conversions — is
+unit-tested on the Mac, in a native PlatformIO environment. So is the
+transmitter's cycle: each driver's header is the interface, and the
+build decides whether the board's `.cpp` or a hand-written fake stands
+behind it. A fake records what it was asked and returns what the test
+scripted, so a test can run the real cycle through a slow sensor, a
+dead radio or the 48.5-day tick wrap in microseconds.
 
-Shared code is likely to become useful for:
+The seam is our own module headers, not the Arduino API. Faking `SPI`
+or `digitalWrite()` would only check register choreography against
+something that knows nothing about the chip.
 
--   CC1101 configuration.
--   Packet definitions.
--   Serialization.
--   CRC/error handling.
--   Sensor abstractions.
--   Timing constants.
--   Device identifiers.
-
-A future project layout should therefore consider a common library
-shared by `rx` and `tx`.
+Fakes check that the firmware does what we believe the hardware needs;
+they cannot check what the hardware needs. Every entry in
+`lessons-learned/` is of the second kind — a current leak, a silent SPI
+anomaly, a wait the core shortens — and none of them would have shown
+against a fake. Drivers, current and timing are verified on the bench,
+and a fake changes whenever the bench overturns the assumption it
+encodes.
 
 ## 22. Receiver Wiring Topology
 

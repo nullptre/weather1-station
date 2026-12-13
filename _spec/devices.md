@@ -171,10 +171,10 @@ This unit's I²C bus and two spare pads are the system's expansion path:
 
 ### What Must Not Wait For It
 
-Its **device ID and interval are reserved now**, before the outdoor
-units are flashed. A transmitter never receives, so neither can be
-assigned over the air, and an ID that turns out to collide with a built
-unit's costs a reflash of both (hardware-architecture.md §19, §20).
+Its **device ID and interval are reserved now**. A transmitter never
+receives, so neither can be assigned over the air, and an ID that turns
+out to collide with a built unit's costs a reflash of both
+(hardware-architecture.md §19, §20).
 
 ---
 

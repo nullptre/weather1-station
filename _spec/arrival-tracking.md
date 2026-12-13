@@ -159,6 +159,23 @@ no amount of modelling compensates for it. Characterise it before
 tightening any window. It is the one term that would push the guard past
 23 ms and make coalescing the better strategy again.
 
+The transmitter keeps that path constant by construction. Its wake
+deadlines are absolute — `D(0) + n × interval`, in RTC ticks — so the
+work a cycle does cannot leak into the period. Within a cycle it
+measures first, then sleeps until a **fixed offset after the deadline**,
+and only then wakes the radio and strobes `STX`. A slow sensor read, a
+retried I²C transfer or an attached USB host changes when the transmitter
+finishes measuring, never when it transmits; what lies between the
+deadline and the sync word is the radio's own wake, FIFO load and
+~720 µs calibration, none of which depends on anything the cycle did.
+The offset costs nothing, because the MCU sleeps through it, and it only
+has to exceed the longest measurement path. The two alternatives each
+lose something: transmitting the moment the reading is ready puts the
+sensor's variable conversion time into every arrival, and transmitting
+first and measuring afterwards makes every reading an interval old.
+`hardware-architecture.md` §19 (*The Cycle in Firmware*) has the rest of
+the cycle.
+
 ## Temperature Is a Free Predictor
 
 The transmitters already send their own temperature every cycle, and the
@@ -316,8 +333,10 @@ transmitters and to nothing else.
     receiver from observed residuals plus margin, per *Sizing the
     Window*, and taken as short as the evidence allows. Only the order
     of magnitude is settled: single-digit to low-tens of milliseconds.
--   **Transmitter wake-path jitter is unmeasured**, and it caps how tight
-    any window can usefully go. Characterise it before tightening.
+-   **Transmitter wake-path jitter is unmeasured.** The firmware makes
+    it small by construction (*Sizing the Window*); how small, and so
+    how tight any window can usefully go, still needs a measurement
+    before tightening.
 -   **Whether the receiver feeds drift forward from the transmitted
     temperature**, or only reacts to observed arrivals.
 -   **Backoff schedule is not specified**, only that one is required and

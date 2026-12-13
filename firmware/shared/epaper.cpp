@@ -417,14 +417,16 @@ void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
 // and the tails of the comma and semicolon — stopping at the lowest row a
 // capital letter sets turns a 'y' into something very close to a 'v'.
 //
-// A character the font does not carry draws nothing, so the caller's advance
-// leaves a blank cell: that is how a space works in the digit font.
-static void drawChar(uint16_t x, uint16_t y, char c, const Font &font) {
-    if (c < font.first || c > font.last) {
-        return;
+// Returns the character's advance. A character the font does not carry draws
+// nothing and advances one cell: that is how a space works in the reading
+// font.
+static uint8_t drawChar(uint16_t x, uint16_t y, char c, const Font &font) {
+    const char *found = strchr(font.chars, c);
+    if (found == nullptr) {
+        return font.width;
     }
-    const uint8_t *glyph =
-        &font.glyphs[(uint8_t)(c - font.first) * font.row_bytes * font.height];
+    const size_t index = found - font.chars;
+    const uint8_t *glyph = &font.glyphs[index * font.row_bytes * font.height];
     for (uint8_t row = 0; row < font.height; row++) {
         const uint8_t *bits = &glyph[row * font.row_bytes];
         for (uint8_t col = 0; col < font.width; col++) {
@@ -433,12 +435,12 @@ static void drawChar(uint16_t x, uint16_t y, char c, const Font &font) {
             }
         }
     }
+    return font.advances != nullptr ? font.advances[index] : font.width;
 }
 
 uint16_t epaperDrawText(uint16_t x, uint16_t y, const char *text, const Font &font) {
     for (; *text != '\0'; text++) {
-        drawChar(x, y, *text, font);
-        x += font.width;
+        x += drawChar(x, y, *text, font);
     }
     return x;
 }

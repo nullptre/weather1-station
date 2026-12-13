@@ -31,7 +31,8 @@
 // every glyph to that same box. Alignment to the shared baseline is the part
 // that matters: cutting each glyph to its own bounding box instead would rest
 // every character on its own floor and make the line of text ripple. The degree
-// sign is stored at 0x7F, right after '~', so the range stays contiguous.
+// sign is stored for code 0x7F, right after '~', and the recipe writes the
+// character list below in the same order as the table.
 //
 // The comment beside each row is the glyph itself, which is what makes a wrong
 // offset or a dropped byte visible by reading rather than by refreshing a panel.
@@ -1770,5 +1771,14 @@ const uint8_t FONT_DEJAVU_9X16[FONT_GLYPHS * FONT_ROW_BYTES * FONT_HEIGHT] =
 
 };
 
-const Font FONT_TEXT = {FONT_DEJAVU_9X16, FONT_WIDTH, FONT_HEIGHT, FONT_ROW_BYTES,
-                        FONT_BASELINE, FONT_FIRST, FONT_LAST};
+// The characters the table carries, in table order: ' ' through '~', then
+// the degree sign at FONT_DEGREE_SIGN's code.
+static const char FONT_CHARS[] =
+    " !\"#$%&'()*+,-./0123456789:;<=>?"
+    "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"
+    "`abcdefghijklmnopqrstuvwxyz{|}~\x7F";
+static_assert(sizeof(FONT_CHARS) - 1 == FONT_GLYPHS,
+              "FONT_CHARS must list one character per glyph in FONT_DEJAVU_9X16");
+
+const Font FONT_TEXT = {FONT_DEJAVU_9X16, FONT_CHARS, nullptr, FONT_WIDTH, FONT_HEIGHT,
+                        FONT_ROW_BYTES, FONT_BASELINE};

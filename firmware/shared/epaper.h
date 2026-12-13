@@ -65,10 +65,11 @@ uint32_t epaperMsUntilRefreshAllowed();
 // Start a scene: all white.
 void epaperClear();
 
-// Draw `text` one cell per character, the first cell's top-left corner at
-// (x, y), and return the x just past the last cell. The font's baseline is
-// font.baseline rows below y. A character the font does not carry leaves a
-// blank cell.
+// Draw `text` one glyph per character, the first cell's top-left corner at
+// (x, y), and return the x just past the last character's advance. Each
+// character advances by its glyph's own advance, which is the cell width unless
+// the font says otherwise. The font's baseline is font.baseline rows below y. A
+// character the font does not carry leaves a blank cell.
 uint16_t epaperDrawText(uint16_t x, uint16_t y, const char *text, const Font &font);
 
 // Fill a rectangle with black.

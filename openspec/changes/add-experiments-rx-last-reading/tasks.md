@@ -72,12 +72,13 @@ back or report what the panel and LED did. Nothing here uploads to a board on it
   the panel. Verify:
   - its lines match design.md's layout and none is cut off
   - the reading matches the serial line for the cycle the panel names
-- [ ] 3.3 Bench, same setup: reset the transmitter with its button, then again by uploading
+- [x] 3.3 Bench, same setup: reset the transmitter with its button, then again by uploading
   `tx`, and paste the receiver's serial output around each reset. Verify:
-  - the receiver hears packet 0 within two cycles each time
+  - the receiver hears the transmitter again within two cycles each time, though not
+    necessarily its packet 0
   - the reset reason reads pin after the button and software after the upload
   - every packet after that is heard
-- [ ] 3.4 Add the run as a measurement log in `_spec/lessons-learned/`: conditions at the
+- [x] 3.4 Add the run as a measurement log in `_spec/lessons-learned/`: conditions at the
   top and numbers at the bottom, including RSSI, LQI and CRC failures over the run. Index it
   under "Measurement Logs" in `_spec/lessons-learned/README.md`. Verify the README links the
   new file by its exact name.

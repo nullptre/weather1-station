@@ -164,6 +164,9 @@ The button reset:
   10.19 s, 0.11 s before cycle 13's window opened, and packet 1 at about
   40.19 s, in the refresh and sleep after that empty window.
 
+A second reset, by uploading `tx`, was checked by eye only: its packets read
+reset reason software. No serial was kept.
+
 ----------------
 
 windows -- 16, heard 15, CRC failures 0

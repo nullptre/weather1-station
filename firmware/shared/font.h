@@ -31,3 +31,13 @@ static const uint8_t FONT_GLYPHS    = FONT_LAST - FONT_FIRST + 1;  // 95
 // The declared size is the compiler's check on the table: a definition of any
 // other length is an error rather than a display that runs off the end of it.
 extern const uint8_t FONT_DEJAVU_9X16[FONT_GLYPHS * FONT_ROW_BYTES * FONT_HEIGHT];
+
+// The digit font: 24 x 34, '-' through '9', for the readings drawn large.
+static const uint8_t DIGITS_WIDTH     = 24;  // cell width, and the whole advance
+static const uint8_t DIGITS_HEIGHT    = 34;  // cell height
+static const uint8_t DIGITS_ROW_BYTES = 3;   // (DIGITS_WIDTH + 7) / 8
+static const char    DIGITS_FIRST     = '-';
+static const char    DIGITS_LAST      = '9';
+static const uint8_t DIGITS_GLYPHS    = DIGITS_LAST - DIGITS_FIRST + 1;  // 13
+
+extern const uint8_t FONT_DEJAVU_24X34[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT];

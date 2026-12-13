@@ -27,7 +27,7 @@ the three builds passing, so each one can be its own commit.
 
 ## 2. The digit font
 
-- [ ] 2.1 In a throwaway virtual environment under the job's tmp directory, install
+- [x] 2.1 In a throwaway virtual environment under the job's tmp directory, install
   Pillow and matplotlib. Then:
   - Run `font.cpp`'s recipe at em 15 and confirm it regenerates `FONT_DEJAVU_9X16` byte for
     byte.

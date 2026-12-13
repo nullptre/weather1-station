@@ -86,8 +86,3 @@ void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 // than 180 s have passed since the last refresh — which is the normal case for
 // most cycles, not an error.
 bool epaperShow(bool inverted = false);
-
-// Draw up to 13 lines of text, up to 42 characters each, in the text font,
-// and show them with epaperShow().
-bool epaperShowLines(const char *const *lines, uint8_t count,
-                     bool inverted = false);

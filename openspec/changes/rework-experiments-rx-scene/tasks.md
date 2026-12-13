@@ -78,7 +78,7 @@ the three builds passing, so each one can be its own commit.
   Verify:
   - `pio run -e experiments-rx` and `pio run -e tx` build, and `pio test -e native` passes.
   - `git diff firmware/experiments-rx` is empty.
-- [ ] 3.2 In `main.cpp`, draw the scene in design.md's layout with the new calls:
+- [x] 3.2 In `main.cpp`, draw the scene in design.md's layout with the new calls:
   - the transmitter section with the digit row, the rule, and the receiver section
   - `°C` after the transmitter's temperature and the die temperature
   - `--.--` for missing SHT45 values and before the first reading, and "no pack"

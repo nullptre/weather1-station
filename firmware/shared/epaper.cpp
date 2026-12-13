@@ -56,7 +56,7 @@ static const uint8_t SSD1683_RAM_Y_RANGE     = 0x45;
 static const uint8_t SSD1683_RAM_X_COUNTER   = 0x4E;
 static const uint8_t SSD1683_RAM_Y_COUNTER   = 0x4F;
 
-// --- Geometry and layout ------------------------------------------------------
+// --- Geometry -----------------------------------------------------------------
 static const uint16_t ROW_BYTES = EPAPER_WIDTH / 8;  // 50
 
 // The framebuffer. 15 kB of the nRF52840's 256 kB, which buys the ability to
@@ -69,22 +69,6 @@ static const uint16_t ROW_BYTES = EPAPER_WIDTH / 8;  // 50
 // `const` table would silently transfer nothing at all. See
 // _spec/lessons-learned/cc1101-over-nrf52840-spi.md section 2.
 static uint8_t frame[ROW_BYTES * EPAPER_HEIGHT];
-
-// Characters advance by exactly the cell width, because the cell was cut to the
-// ink: a handful of glyphs (# % W Y w and the underscore) reach one edge or the
-// other, so this is as close as they go without clipping.
-//
-// The rows get leading instead, because they can afford it. The cell is 16 rows
-// only so that the underscore and the bar have somewhere to sit; the letters
-// and digits occupy rows 1..14, so 6 px of nominal leading leaves 8 px of clear
-// space between one line's ink and the next.
-//
-// That gives 42 columns across 400 px and 13 rows down 300 px, with the margins
-// what is left over: 11 px each side, 6 px at the top.
-static const uint16_t MARGIN_X  = 11;
-static const uint16_t MARGIN_Y  = 6;
-static const uint16_t LINE_H    = FONT_TEXT.height + 6;  // 16 px cell + 6 px leading
-static const uint8_t  MAX_LINES = (EPAPER_HEIGHT - MARGIN_Y) / LINE_H;      // 13
 
 // The manufacturer's minimum interval between refreshes. Violating it destroys
 // the panel permanently (_spec/hardware-architecture.md section 11), which is
@@ -454,10 +438,6 @@ uint16_t epaperDrawText(uint16_t x, uint16_t y, const char *text, const Font &fo
     return x;
 }
 
-static void drawLine(uint8_t index, const char *text) {
-    epaperDrawText(MARGIN_X, MARGIN_Y + index * LINE_H, text, FONT_TEXT);
-}
-
 // --- Public interface ---------------------------------------------------------
 
 bool epaperPresent() {
@@ -555,23 +535,6 @@ bool epaperShow(bool inverted) {
     Serial.printf("e-paper: refreshed in %lu ms, panel asleep and parked\n",
                   (unsigned long)(last_refresh_ms - start));
     return true;
-}
-
-bool epaperShowLines(const char *const *lines, uint8_t count, bool inverted) {
-    epaperClear();
-    if (count > MAX_LINES) {
-        count = MAX_LINES;
-    }
-    for (uint8_t i = 0; i < count; i++) {
-        drawLine(i, lines[i]);
-    }
-    if (count > 1) {
-        // A rule under the heading, centred in the leading between the first
-        // cell and the second so it touches neither, descenders included.
-        epaperFillRect(MARGIN_X, MARGIN_Y + FONT_TEXT.height + 2,
-                       EPAPER_WIDTH - 2 * MARGIN_X, 2);
-    }
-    return epaperShow(inverted);
 }
 
 // What a refresh costs, and why the interval is a power decision as much as a

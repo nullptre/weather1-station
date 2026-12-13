@@ -1,9 +1,11 @@
 #include <Arduino.h>
 #include <Adafruit_TinyUSB.h>
+#include <stdarg.h>
 
 #include "telemetry.h"  // on-board voltage / temperature / reset-reason readings
 #include "cc1101.h"     // 433 MHz radio: one receive window per cycle, then SLEEP
 #include "epaper.h"     // Waveshare 4.2-inch panel: the receiver's whole UI
+#include "font.h"       // the text and digit fonts the scene is drawn in
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
 #include "sense.h"      // Sense-only IMU + microphone, held off at their rails
 #include "interval.h"   // the transmitters' interval, which the window is sized to
@@ -126,7 +128,8 @@ static const char *resetName(uint8_t reason) {
 }
 
 // The transmitter sets the two SHT45 bits together. A packet missing either
-// reads "no SHT45", so a value the mask leaves out is never shown.
+// reads "no SHT45" in the log and --.-- on the panel, so a value the mask
+// leaves out is never shown.
 static const uint8_t SHT45_VALUES = PACKET_HAS_TEMPERATURE | PACKET_HAS_HUMIDITY;
 
 static bool hasSht45(const Packet &p) {
@@ -190,69 +193,113 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
     printReading(cycle, packet);
 }
 
-// The panel is 42 characters wide in the font the display driver carries, so
-// every line below is composed to fit rather than trimmed to fit. The width is
-// spent on separating the fields inside a line rather than on longer text: a
-// reading is easier to find by its own column than by reading along the row.
-static const uint8_t SCENE_LINES = 12;
+// --- The scene ----------------------------------------------------------------
+//
+// The transmitter's last reading on top, where the eye lands first, with its
+// temperature and humidity drawn large; the receiver's own diagnostics below a
+// rule. Every line but the digit row is in the text font, 42 columns across,
+// and composed to fit rather than trimmed to fit. The width is spent on
+// separating the fields inside a line rather than on longer text: a reading is
+// easier to find by its own column than by reading along the row.
+//
+// Characters advance by exactly the cell width, because the cell was cut to the
+// ink: a handful of glyphs (# % W Y w and the underscore) reach one edge or the
+// other, so this is as close as they go without clipping.
+//
+// The rows get leading instead, because they can afford it. The cell is 16 rows
+// only so that the underscore and the bar have somewhere to sit; the letters
+// and digits occupy rows 1..14, so 6 px of nominal leading leaves 8 px of clear
+// space between one line's ink and the next.
+//
+// That gives 42 columns across 400 px, with 11 px left over each side.
+static const uint16_t MARGIN_X = 11;
+static const uint16_t LEADING  = 6;  // under each line's 16 px cell
 
-// Compose the scene and return its lines. The storage is static, so the result
-// stays valid for the caller to hand straight to the display driver.
-static const char *const *composeScene(uint32_t cycle) {
-    static char text[SCENE_LINES][43];
-    static const char *lines[SCENE_LINES];
+// The top edge of each part of the scene. The digit row's ink has 13 px of
+// clear space above it and 11 px below, and the rule 13 px above and 10 px
+// below; the last line's cell ends at y = 280.
+static const uint16_t TX_HEADING_Y = 6;
+static const uint16_t DIGITS_Y     = 34;
+static const uint16_t TX_LINES_Y   = 74;
+static const uint16_t RULE_Y       = 143;
+static const uint16_t RX_LINES_Y   = 154;
 
-    const uint16_t mv       = readVddMillivolts();
-    const int16_t  deci_c   = (int16_t)(readDieTemperatureC() * 10.0f);
-    const uint32_t up_s     = millis() / 1000;
+// The digit row. Each value is right-aligned in a six-cell field, so the
+// decimal point holds still as the value changes, and its unit follows 4 px
+// later. At their widest the temperature runs x = 11..177 and the humidity
+// x = 210..385.
+static const uint8_t  VALUE_CELLS = 6;
+static const uint16_t HUMIDITY_X  = 210;
+static const uint16_t UNIT_GAP    = 4;
 
-    snprintf(text[0], sizeof(text[0]), "RX EXPERIMENT                cycle %lu",
-             (unsigned long)cycle);
-    // Each counter is padded to six digits, so the columns hold still as the
-    // counts grow, and the line still fits when all three reach six digits.
-    snprintf(text[1], sizeof(text[1]), "windows %-6lu heard %-6lu CRC bad %lu",
-             (unsigned long)stats.windows, (unsigned long)stats.heard,
-             (unsigned long)stats.crc_failures);
-    if (stats.have_noise) {
-        snprintf(text[2], sizeof(text[2]), "noise floor %d dBm", stats.noise_dbm);
-    } else {
-        snprintf(text[2], sizeof(text[2]), "noise floor not read yet");
-    }
+// One line of text at the left margin, formatted into its 42 columns.
+static void drawTextLine(uint16_t y, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
 
+static void drawTextLine(uint16_t y, const char *format, ...) {
+    char line[43];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    epaperDrawText(MARGIN_X, y, line, FONT_TEXT);
+}
+
+// A value in the digit font, then its unit in the text font on the digits'
+// baseline.
+static void drawReading(uint16_t x, const char *value, const char *unit) {
+    char field[8];
+    snprintf(field, sizeof(field), "%*s", VALUE_CELLS, value);
+    const uint16_t end = epaperDrawText(x, DIGITS_Y, field, FONT_DIGITS);
+    epaperDrawText(end + UNIT_GAP,
+                   DIGITS_Y + FONT_DIGITS.baseline - FONT_TEXT.baseline,
+                   unit, FONT_TEXT);
+}
+
+static void drawScene(uint32_t cycle) {
+    const uint16_t pitch = FONT_TEXT.height + LEADING;
+    static const char DEGREES_C[] = {FONT_DEGREE_SIGN, 'C', '\0'};
+
+    epaperClear();
+
+    // The transmitter's last reading. Both values read --.-- until a packet
+    // carries them.
+    char t[8] = "--.--";
+    char h[8] = "--.--";
+    uint16_t y = TX_LINES_Y;
     if (stats.have_reading) {
         const Packet &r = stats.reading;
-        snprintf(text[3], sizeof(text[3]), "last reading in cycle %lu",
-                 (unsigned long)stats.reading_cycle);
-        snprintf(text[4], sizeof(text[4]), "unit %-4u packet %-6lu reset %s",
-                 r.unit_id, (unsigned long)r.sequence, resetName(r.reset_reason));
-
-        // The pack voltage keeps its column whether or not the SHT45 values
-        // are there.
-        char sht45[24];
+        drawTextLine(TX_HEADING_Y, "TX unit %-4u packet %-6lu reset %s",
+                     r.unit_id, (unsigned long)r.sequence, resetName(r.reset_reason));
         if (hasSht45(r)) {
-            char t[8], h[8];
             formatHundredths(t, sizeof(t), r.temperature);
             formatHundredths(h, sizeof(h), r.humidity);
-            snprintf(sht45, sizeof(sht45), "%6s C    %6s %%RH", t, h);
-        } else {
-            snprintf(sht45, sizeof(sht45), " no SHT45");
-        }
-        if (r.mask & PACKET_HAS_PACK_VOLTAGE) {
-            snprintf(text[5], sizeof(text[5]), "%-22s     pack %u mV", sht45, r.pack_mv);
-        } else {
-            snprintf(text[5], sizeof(text[5]), "%-22s     no pack", sht45);
         }
 
-        snprintf(text[6], sizeof(text[6]), " %u B    RSSI %d dBm    LQI %u",
-                 stats.reading_len, stats.reading_rssi, stats.reading_lqi);
+        // Column 21 keeps the cycle number on the line at six digits.
+        char pack[16];
+        if (r.mask & PACKET_HAS_PACK_VOLTAGE) {
+            snprintf(pack, sizeof(pack), "pack %u mV", r.pack_mv);
+        } else {
+            snprintf(pack, sizeof(pack), "no pack");
+        }
+        drawTextLine(y, "%-21sheard in cycle %lu", pack,
+                     (unsigned long)stats.reading_cycle);
+        y += pitch;
+
+        drawTextLine(y, " %u B    RSSI %d dBm    LQI %u",
+                     stats.reading_len, stats.reading_rssi, stats.reading_lqi);
+        y += pitch;
 
         // The whole packet: PACKET_MAX_LEN bytes at three characters each is
         // exactly the panel's width.
+        char hex[43];
+        char *cursor = hex;
+        size_t left  = sizeof(hex);
+        hex[0] = '\0';
         const uint8_t shown = stats.reading_len < PACKET_MAX_LEN
                                   ? stats.reading_len
                                   : (uint8_t)PACKET_MAX_LEN;
-        char *cursor = text[7];
-        size_t left  = sizeof(text[7]);
         for (uint8_t i = 0; i < shown; i++) {
             const int written = snprintf(cursor, left, " %02X", stats.reading_bytes[i]);
             if (written < 0 || (size_t)written >= left) {
@@ -261,31 +308,55 @@ static const char *const *composeScene(uint32_t cycle) {
             cursor += written;
             left   -= written;
         }
+        drawTextLine(y, "%s", hex);
     } else {
-        snprintf(text[3], sizeof(text[3]), "no reading yet");
-        snprintf(text[4], sizeof(text[4]), "listening up to %lu s per cycle, stopping",
-                 (unsigned long)(RX_WINDOW_MS / 1000));
-        snprintf(text[5], sizeof(text[5]), "on a packet, then asleep for %lu s",
-                 (unsigned long)(SLEEP_MS / 1000));
-        snprintf(text[6], sizeof(text[6]), "once found, a transmitter sending every");
-        snprintf(text[7], sizeof(text[7]), "%lu s is heard every time",
-                 (unsigned long)CYCLE_INTERVAL_S);
+        drawTextLine(TX_HEADING_Y, "TX no reading yet");
+        drawTextLine(y, "listening up to %lu s or until a packet,",
+                     (unsigned long)(RX_WINDOW_MS / 1000));
+        y += pitch;
+        drawTextLine(y, "then asleep %lu s; a transmitter sending",
+                     (unsigned long)(SLEEP_MS / 1000));
+        y += pitch;
+        drawTextLine(y, "every %lu s is heard every time once found",
+                     (unsigned long)CYCLE_INTERVAL_S);
     }
+    drawReading(MARGIN_X, t, DEGREES_C);
+    drawReading(HUMIDITY_X, h, "%RH");
 
-    snprintf(text[8], sizeof(text[8]), "rail %u.%03u V          die %d.%u C",
-             mv / 1000, mv % 1000, deci_c / 10,
-             (unsigned)(deci_c < 0 ? -deci_c : deci_c) % 10);
-    snprintf(text[9], sizeof(text[9]), "vdd min %u       max %u mV",
-             vddMinMillivolts(), vddMaxMillivolts());
-    snprintf(text[10], sizeof(text[10]), "up %lu h %lu m %lu s",
+    epaperFillRect(MARGIN_X, RULE_Y, EPAPER_WIDTH - 2 * MARGIN_X, 2);
+
+    // The receiver.
+    const uint16_t mv     = readVddMillivolts();
+    const int16_t  deci_c = (int16_t)(readDieTemperatureC() * 10.0f);
+    const uint32_t up_s   = millis() / 1000;
+
+    y = RX_LINES_Y;
+    drawTextLine(y, "RX EXPERIMENT                cycle %lu", (unsigned long)cycle);
+    y += pitch;
+    // Each counter is padded to six digits, so the columns hold still as the
+    // counts grow, and the line still fits when all three reach six digits.
+    drawTextLine(y, "windows %-6lu heard %-6lu CRC bad %lu",
+                 (unsigned long)stats.windows, (unsigned long)stats.heard,
+                 (unsigned long)stats.crc_failures);
+    y += pitch;
+    if (stats.have_noise) {
+        drawTextLine(y, "noise floor %d dBm", stats.noise_dbm);
+    } else {
+        drawTextLine(y, "noise floor not read yet");
+    }
+    y += pitch;
+    drawTextLine(y, "rail %u.%03u V          die %d.%u %s",
+                 mv / 1000, mv % 1000, deci_c / 10,
+                 (unsigned)(deci_c < 0 ? -deci_c : deci_c) % 10, DEGREES_C);
+    y += pitch;
+    drawTextLine(y, "vdd min %u       max %u mV",
+                 vddMinMillivolts(), vddMaxMillivolts());
+    y += pitch;
+    char up[24];
+    snprintf(up, sizeof(up), "up %lu h %lu m %lu s",
              (unsigned long)(up_s / 3600), (unsigned long)((up_s / 60) % 60),
              (unsigned long)(up_s % 60));
-    snprintf(text[11], sizeof(text[11]), "USB %s", usbPowered() ? "connected" : "absent");
-
-    for (uint8_t i = 0; i < SCENE_LINES; i++) {
-        lines[i] = text[i];
-    }
-    return lines;
+    drawTextLine(y, "%-28sUSB %s", up, usbPowered() ? "connected" : "absent");
 }
 
 // Two scenes, one per refresh, alternating: the readings on white, then the
@@ -297,7 +368,7 @@ static const char *const *composeScene(uint32_t cycle) {
 // over cannot be misread from across the room.
 static void updateDisplay(uint32_t cycle) {
     // The display driver enforces the refresh interval itself and would simply
-    // decline; asking first only avoids composing a scene fifteen cycles out of
+    // decline; asking first only avoids drawing a scene fifteen cycles out of
     // sixteen for nothing.
     if (!epaperPresent() || epaperMsUntilRefreshAllowed() != 0) {
         return;
@@ -307,7 +378,8 @@ static void updateDisplay(uint32_t cycle) {
     // declined or failed refresh does not leave two consecutive refreshes
     // looking alike.
     static bool inverted = false;
-    if (epaperShowLines(composeScene(cycle), SCENE_LINES, inverted)) {
+    drawScene(cycle);
+    if (epaperShow(inverted)) {
         inverted = !inverted;
     }
 }

@@ -103,7 +103,7 @@ Reasoning: `_spec/hardware-architecture.md` §16.4 — "Transmitter Power Budget
 
 #### Scenario: Idle on battery
 - **WHEN** the transmitter runs on its pack with USB disconnected, between two cycles
-- **THEN** the current measured at the 3V3 feed is within the ~5 µA idle budget of `_spec/hardware-architecture.md` §16.4
+- **THEN** the current drawn from the pack, less the regulator's own quiescent current, is within the ~5 µA idle budget of `_spec/hardware-architecture.md` §16.4
 
 ### Requirement: A watchdog that runs through sleep
 The transmitter SHALL run a watchdog that keeps counting while the CPU sleeps, pauses only while a debugger halts the CPU, and times out after two intervals. It SHALL be fed once per cycle after the radio is back in SLEEP, whether or not the packet went out.

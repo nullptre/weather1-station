@@ -22,7 +22,8 @@ static const Ticks SCHEDULE_TICKS_PER_SECOND = 1024;
 // longest measurement path, so the measurement never moves the transmit
 // instant (_spec/arrival-tracking.md, "Sizing the Window — Measured, Not
 // Assumed"). 64 ticks is 62.5 ms: nearly three times the 22 ticks a
-// measurement takes on the bench (rail settle and one SHT45 conversion), and
+// measurement takes on the bench (rail settle and one SHT45 conversion;
+// _spec/lessons-learned/tx-firmware-1213-bench.md), and
 // above the roughly 35 ms of the worst case, four retries. The MCU sleeps
 // through it, so the margin costs nothing.
 static const Ticks SCHEDULE_TRANSMIT_OFFSET = 64;

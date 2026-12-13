@@ -1009,6 +1009,10 @@ idle between cycles
 load on the 3.3 V rail                          ~6.2 µA   idle is ~80%
 ```
 
+The idle estimate holds: a built outdoor unit on the production firmware
+idles at 5.1 µA measured at the pack, TPS63900 and divider included
+(`lessons-learned/tx-firmware-1213-bench.md`).
+
 **The transmitter only ever talks**, and has no receive path at all
 ([`arrival-tracking.md`](arrival-tracking.md)) — so the block above is
 the whole radio cost, not a baseline waiting for a correction window to

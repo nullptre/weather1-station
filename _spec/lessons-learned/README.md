@@ -24,3 +24,4 @@ above cite. Conditions at the top, numbers at the bottom.
 | [`rx-e-paper-and-cc1101-experiments.md`](rx-e-paper-and-cc1101-experiments.md) | Assembled receiver — CC1101 and e-paper both wired, panel on the permanent rail. 4.38 µA idle, and the reason there is no load switch. |
 | [`cc1101-0901-experimetns.md`](cc1101-0901-experimetns.md) | Transmitter with the radio only. 4.3 µA idle. |
 | [`sht45-0902-experimetns.md`](sht45-0902-experimetns.md) | Transmitter with the SHT45 on the permanent rail. 182 µA idle — the module's LDO and always-on LED, and the reason that rail is switched. |
+| [`tx-firmware-1213-bench.md`](tx-firmware-1213-bench.md) | Built outdoor transmitter on its TPS63900 and pack, running the production firmware. 5.1 µA idle at the pack, and its first cycle logs. |

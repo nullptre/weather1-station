@@ -6,23 +6,29 @@
 #include "epaper.h"     // Waveshare 4.2-inch panel: the receiver's whole UI
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
 #include "sense.h"      // Sense-only IMU + microphone, held off at their rails
+#include "interval.h"   // the transmitters' interval, which the window is sized to
+#include "packet.h"     // the codec the transmitters encode with
 
 // --- Receiver experiment: listen, report, sleep -------------------------------
 //
-// One cycle = a 100 ms receive window on 433.92 MHz, a line of diagnostics over
-// USB, then ~10 s asleep. Every sixteenth cycle or so the e-paper panel is
-// refreshed as well, which is as often as its 180 s minimum interval allows.
-// The panel works through four scenes, two carrying the same numbers and two
+// One cycle = a green flash, a receive window on 433.92 MHz that stays open for
+// up to 25 s and closes on the first packet, a line of diagnostics over USB,
+// then 10 s asleep. Every sixth cycle or so the e-paper panel is refreshed as
+// well, which is as often as its 180 s minimum interval allows. The panel
+// works through four scenes, two carrying the same numbers and two
 // deliberately empty; updateDisplay() has the sequence and what each scene is
 // for.
 //
 // What each part of a cycle is here to prove:
 //
-//   The radio arms, hears, and gets back to SLEEP. A window that catches
-//   nothing still reports the channel's noise floor, which is the reading that
-//   says the receiver is genuinely listening rather than merely not crashing.
-//   Catching an actual packet is the rarer event — see the note on capture
-//   probability at the end of this file.
+//   The radio arms, hears, and gets back to SLEEP, and the link works end to
+//   end: a packet that passes the radio's CRC check decodes with the codec
+//   that built it, the log gets one decoded line per packet, and the panel
+//   shows the last one. A window that closes empty still reports the
+//   channel's noise floor, which is the reading that says the receiver is
+//   genuinely listening rather than merely not crashing. With a transmitter
+//   on its interval, every packet is heard — see the note on when packets are
+//   heard at the end of this file.
 //
 //   The panel is an SSD1683 and the hand-written driver speaks its language.
 //   The failure mode this is looking for is silent: a wrong controller
@@ -44,9 +50,18 @@
 // systemOff() in the core's cores/nRF5/wiring.c:128) is not usable here: it can
 // only be left through a reset or a pin change, never a timer, and it restarts
 // the sketch from setup() instead of resuming.
-static const uint32_t AWAKE_MS    = 1000;   // LED on
-static const uint32_t SLEEP_MS    = 10000;  // asleep, LED off
-static const uint32_t RX_WINDOW_MS = 100;   // radio armed and listening
+static const uint32_t GREEN_FLASH_MS = 300;    // LED green, at the start of a cycle
+static const uint32_t RX_WINDOW_MS   = 25000;  // radio listening, until the first packet
+static const uint32_t SLEEP_MS       = 10000;  // asleep, LED off
+
+// Held to the transmitters' interval, so that a change of CYCLE_INTERVAL_S
+// stops this build instead of silently costing packets.
+static_assert(SLEEP_MS < CYCLE_INTERVAL_S * 1000,
+              "the sleep after a packet must end before the next packet: "
+              "choose SLEEP_MS and RX_WINDOW_MS again for this CYCLE_INTERVAL_S");
+static_assert(SLEEP_MS + RX_WINDOW_MS > CYCLE_INTERVAL_S * 1000,
+              "the window after the sleep must reach past the next packet: "
+              "choose SLEEP_MS and RX_WINDOW_MS again for this CYCLE_INTERVAL_S");
 
 // The XIAO nRF52840's "LED_BUILTIN" is one of three separate LEDs (red, green,
 // blue) behind a single lens, so a color is just a mix of the three channels.
@@ -66,26 +81,6 @@ static void setLed(bool red, bool green, bool blue) {
     digitalWrite(LED_BLUE,  blue  ? LOW : HIGH);
 }
 
-// Two blinks, used to acknowledge a step of the cycle that worked: green for a
-// packet the receive window actually caught. The LED is already solid green for
-// the awake window, so a blink can only be seen as a gap in that green — each
-// pulse goes dark first and lights up again — and the green is restored at the
-// end, leaving the LED exactly as it was found. The four pauses stretch the
-// awake window by about half a second per pair.
-static const uint32_t BLINK_MS = 120;
-static const uint32_t BEFORE_BLINKS_MS = 700;
-
-static void blinkTwice(bool red, bool green, bool blue) {
-    delay(BEFORE_BLINKS_MS);
-    for (uint8_t i = 0; i < 2; i++) {
-        setLed(false, false, false);
-        delay(BLINK_MS);
-        setLed(red, green, blue);
-        delay(BLINK_MS);
-    }
-    setLed(false, false, false);  // back to the awake window's green
-}
-
 // --- What the panel gets to say -----------------------------------------------
 //
 // Everything since boot, kept here rather than in the radio driver: the driver
@@ -94,18 +89,70 @@ static void blinkTwice(bool red, bool green, bool blue) {
 static struct {
     uint32_t windows;       // receive windows opened
     uint32_t heard;         // windows that produced a packet
-    uint32_t crc_failures;  // of those, how many arrived corrupted
-    bool     have_packet;
-    uint32_t packet_cycle;  // cycle the last packet arrived in
-    uint8_t  packet_len;
-    bool     packet_crc_ok;
-    int16_t  packet_rssi;
-    uint8_t  packet_lqi;
-    uint8_t  packet_head[8];
-    uint8_t  packet_head_len;
+    uint32_t crc_failures;  // of those, how many failed the CRC check
     bool     have_noise;
     int16_t  noise_dbm;
+
+    // The last reading: the last packet that passed the CRC check and decoded.
+    // Its radio figures and bytes are kept with it, so every line the panel
+    // shows about it describes the same packet.
+    bool     have_reading;
+    Packet   reading;
+    uint32_t reading_cycle;                  // cycle it arrived in
+    uint8_t  reading_len;                    // payload bytes
+    int16_t  reading_rssi;
+    uint8_t  reading_lqi;
+    uint8_t  reading_bytes[PACKET_MAX_LEN];  // the first PACKET_MAX_LEN of them
 } stats;
+
+// Hundredths as a decimal, sign included: -5 reads -0.05, as the transmitter's
+// log prints it (printHundredths() in tx/main.cpp).
+static void formatHundredths(char *buf, size_t cap, int16_t value) {
+    const int32_t magnitude = value < 0 ? -(int32_t)value : value;
+    snprintf(buf, cap, "%s%ld.%02ld", value < 0 ? "-" : "",
+             (long)(magnitude / 100), (long)(magnitude % 100));
+}
+
+// Names for the codes packet.h defines, which stays their only definition.
+static const char *resetName(uint8_t reason) {
+    switch (reason) {
+        case PACKET_RESET_POWER_ON: return "power-on";
+        case PACKET_RESET_PIN:      return "pin";
+        case PACKET_RESET_WATCHDOG: return "watchdog";
+        case PACKET_RESET_SOFTWARE: return "software";
+        case PACKET_RESET_LOCKUP:   return "lockup";
+        case PACKET_RESET_OTHER:    return "other";
+        default:                    return "unknown";
+    }
+}
+
+// The transmitter sets the two SHT45 bits together. A packet missing either
+// reads "no SHT45", so a value the mask leaves out is never shown.
+static const uint8_t SHT45_VALUES = PACKET_HAS_TEMPERATURE | PACKET_HAS_HUMIDITY;
+
+static bool hasSht45(const Packet &p) {
+    return (p.mask & SHT45_VALUES) == SHT45_VALUES;
+}
+
+// One line per decoded packet, after the driver's raw line for the same window,
+// so the two can be read against each other.
+static void printReading(uint32_t cycle, const Packet &p) {
+    Serial.printf("cycle %lu: unit %u, packet %lu, reset %s, ", (unsigned long)cycle,
+                  p.unit_id, (unsigned long)p.sequence, resetName(p.reset_reason));
+    if (hasSht45(p)) {
+        char t[8], h[8];
+        formatHundredths(t, sizeof(t), p.temperature);
+        formatHundredths(h, sizeof(h), p.humidity);
+        Serial.printf("%s C, %s %%RH, ", t, h);
+    } else {
+        Serial.print("no SHT45, ");
+    }
+    if (p.mask & PACKET_HAS_PACK_VOLTAGE) {
+        Serial.printf("pack %u mV\n", p.pack_mv);
+    } else {
+        Serial.println("no pack");
+    }
+}
 
 static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
     stats.windows++;
@@ -118,19 +165,30 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
     }
 
     stats.heard++;
+
+    // Discarded before it is decoded, as radio-packet's "Framing and
+    // integrity" requires (_spec/hardware-architecture.md §20).
     if (!rx.crc_ok) {
         stats.crc_failures++;
+        Serial.printf("cycle %lu: CRC failed, packet discarded\n", (unsigned long)cycle);
+        return;
     }
-    stats.have_packet    = true;
-    stats.packet_cycle   = cycle;
-    stats.packet_len     = rx.length;
-    stats.packet_crc_ok  = rx.crc_ok;
-    stats.packet_rssi    = rx.rssi_dbm;
-    stats.packet_lqi     = rx.lqi;
-    stats.packet_head_len = rx.length < sizeof(stats.packet_head)
-                                ? rx.length
-                                : (uint8_t)sizeof(stats.packet_head);
-    memcpy(stats.packet_head, rx.payload, stats.packet_head_len);
+
+    Packet packet;
+    if (!packetDecode(rx.payload, rx.length, &packet)) {
+        Serial.printf("cycle %lu: CRC ok, but the codec rejected the packet; discarded\n",
+                      (unsigned long)cycle);
+        return;
+    }
+
+    stats.have_reading  = true;
+    stats.reading       = packet;
+    stats.reading_cycle = cycle;
+    stats.reading_len   = rx.length;
+    stats.reading_rssi  = rx.rssi_dbm;
+    stats.reading_lqi   = rx.lqi;
+    memcpy(stats.reading_bytes, rx.payload, sizeof(stats.reading_bytes));
+    printReading(cycle, packet);
 }
 
 // The panel is 42 characters wide in the font the display driver carries, so
@@ -149,44 +207,70 @@ static const char *const *composeScene(uint32_t cycle) {
     const int16_t  deci_c   = (int16_t)(readDieTemperatureC() * 10.0f);
     const uint32_t up_s     = millis() / 1000;
 
-    snprintf(text[0], sizeof(text[0]), "RX EXPERIMENT          cycle %lu",
+    snprintf(text[0], sizeof(text[0]), "RX EXPERIMENT                cycle %lu",
              (unsigned long)cycle);
-    snprintf(text[1], sizeof(text[1]), "windows %lu          heard %lu",
-             (unsigned long)stats.windows, (unsigned long)stats.heard);
+    // Each counter is padded to six digits, so the columns hold still as the
+    // counts grow, and the line still fits when all three reach six digits.
+    snprintf(text[1], sizeof(text[1]), "windows %-6lu heard %-6lu CRC bad %lu",
+             (unsigned long)stats.windows, (unsigned long)stats.heard,
+             (unsigned long)stats.crc_failures);
     if (stats.have_noise) {
         snprintf(text[2], sizeof(text[2]), "noise floor %d dBm", stats.noise_dbm);
     } else {
         snprintf(text[2], sizeof(text[2]), "noise floor not read yet");
     }
 
-    if (stats.have_packet) {
-        snprintf(text[3], sizeof(text[3]), "last packet in cycle %lu",
-                 (unsigned long)stats.packet_cycle);
-        snprintf(text[4], sizeof(text[4]), " %u B      CRC %s      LQI %u",
-                 stats.packet_len, stats.packet_crc_ok ? "ok" : "BAD",
-                 stats.packet_lqi);
-        snprintf(text[5], sizeof(text[5]), " RSSI %d dBm", stats.packet_rssi);
-        char *cursor = text[6];
-        size_t left  = sizeof(text[6]);
-        for (uint8_t i = 0; i < stats.packet_head_len; i++) {
-            const int written = snprintf(cursor, left, " %02X", stats.packet_head[i]);
+    if (stats.have_reading) {
+        const Packet &r = stats.reading;
+        snprintf(text[3], sizeof(text[3]), "last reading in cycle %lu",
+                 (unsigned long)stats.reading_cycle);
+        snprintf(text[4], sizeof(text[4]), "unit %-4u packet %-6lu reset %s",
+                 r.unit_id, (unsigned long)r.sequence, resetName(r.reset_reason));
+
+        // The pack voltage keeps its column whether or not the SHT45 values
+        // are there.
+        char sht45[24];
+        if (hasSht45(r)) {
+            char t[8], h[8];
+            formatHundredths(t, sizeof(t), r.temperature);
+            formatHundredths(h, sizeof(h), r.humidity);
+            snprintf(sht45, sizeof(sht45), "%6s C    %6s %%RH", t, h);
+        } else {
+            snprintf(sht45, sizeof(sht45), " no SHT45");
+        }
+        if (r.mask & PACKET_HAS_PACK_VOLTAGE) {
+            snprintf(text[5], sizeof(text[5]), "%-22s     pack %u mV", sht45, r.pack_mv);
+        } else {
+            snprintf(text[5], sizeof(text[5]), "%-22s     no pack", sht45);
+        }
+
+        snprintf(text[6], sizeof(text[6]), " %u B    RSSI %d dBm    LQI %u",
+                 stats.reading_len, stats.reading_rssi, stats.reading_lqi);
+
+        // The whole packet: PACKET_MAX_LEN bytes at three characters each is
+        // exactly the panel's width.
+        const uint8_t shown = stats.reading_len < PACKET_MAX_LEN
+                                  ? stats.reading_len
+                                  : (uint8_t)PACKET_MAX_LEN;
+        char *cursor = text[7];
+        size_t left  = sizeof(text[7]);
+        for (uint8_t i = 0; i < shown; i++) {
+            const int written = snprintf(cursor, left, " %02X", stats.reading_bytes[i]);
             if (written < 0 || (size_t)written >= left) {
                 break;  // snprintf reports what it wanted, not what it wrote
             }
             cursor += written;
             left   -= written;
         }
-        if (stats.packet_head_len == 0) {
-            snprintf(text[6], sizeof(text[6]), " (empty payload)");
-        }
-        snprintf(text[7], sizeof(text[7]), "CRC failures %lu",
-                 (unsigned long)stats.crc_failures);
     } else {
-        snprintf(text[3], sizeof(text[3]), "no packet heard yet");
-        snprintf(text[4], sizeof(text[4]), "a 100 ms window catches");
-        snprintf(text[5], sizeof(text[5]), "about 1 percent of a");
-        snprintf(text[6], sizeof(text[6]), "transmitter's 11.5 s cycle");
-        text[7][0] = '\0';
+        snprintf(text[3], sizeof(text[3]), "no reading yet");
+        snprintf(text[4], sizeof(text[4]), "listening up to %lu s per cycle, stopping",
+                 (unsigned long)(RX_WINDOW_MS / 1000));
+        snprintf(text[5], sizeof(text[5]), "on a packet, then asleep for %lu s",
+                 (unsigned long)(SLEEP_MS / 1000));
+        snprintf(text[6], sizeof(text[6]), "once found, a transmitter sending every");
+        snprintf(text[7], sizeof(text[7]), "%lu s is heard every time",
+                 (unsigned long)CYCLE_INTERVAL_S);
     }
 
     snprintf(text[8], sizeof(text[8]), "rail %u.%03u V          die %d.%u C",
@@ -278,7 +362,8 @@ void setup() {
     }
 
     Serial.println("Weather station receiver starting");
-    Serial.printf("Receive experiment: %lu ms window per cycle, %lu ms asleep\n",
+    Serial.printf("Receive experiment: up to %lu ms window per cycle, closed by "
+                  "a packet, %lu ms asleep\n",
                   (unsigned long)RX_WINDOW_MS, (unsigned long)SLEEP_MS);
 
     // Reported rather than done here: senseChipsPowerOff() already ran at the
@@ -316,44 +401,32 @@ void loop() {
     static uint32_t cycle = 0;
     cycle++;
 
-    // Another color, so a cycle is easy to tell apart from the boot indicator.
+    // One green flash per cycle, a different color from the boot indicator's
+    // blue. It is all the LED does in the loop.
     setLed(false, true, false);
-    Serial.printf("cycle %lu: awake, LED on\n", (unsigned long)cycle);
+    Serial.printf("cycle %lu: awake\n", (unsigned long)cycle);
+    delay(GREEN_FLASH_MS);
+    setLed(false, false, false);
 
     flashWake();
     flashVerify(cycle);
-    setLed(false, false, false);
 
-    // Arm the receiver for 100 ms, read out whatever arrived, and put the radio
-    // back into its ~0.2 uA power-down state for the rest of the cycle. It
-    // returns there on every path, including the failure ones. Two green blinks
-    // report a packet actually caught; a cycle that stays solid green heard
-    // only noise, which is the expected outcome of most windows.
+    // Listen for up to RX_WINDOW_MS; the driver closes the window as soon as a
+    // packet has been read out. It puts the radio back into its ~0.2 uA
+    // power-down state for the rest of the cycle, on every path, including the
+    // failure ones.
     Cc1101Rx rx;
     if (cc1101ReceiveWindow(cycle, RX_WINDOW_MS, &rx)) {
         recordWindow(cycle, rx);
-        if (rx.packet) {
-            blinkTwice(false, true, false);
-        }
     }
-
-    delay(AWAKE_MS);
-
-    // Blink the rail voltage out on the LED. Debug builds only: an LED costs
-    // roughly a milliamp while lit, two orders of magnitude above the idle
-    // budget, so it is not something a battery build should spend current on.
-#if CFG_DEBUG
-    telemetryVisualizeLed();
-#endif
 
     // Redraw the panel if 180 s have passed since the last refresh; otherwise
     // this returns having touched nothing. The interval is the panel's, not
     // this experiment's, and it is enforced inside the display module.
     updateDisplay(cycle);
 
-    setLed(false, false, false);
     flashSleep();
-    Serial.printf("cycle %lu: LED off, flash in deep power-down, sleeping %lu ms",
+    Serial.printf("cycle %lu: flash in deep power-down, sleeping %lu ms",
                   (unsigned long)cycle, (unsigned long)SLEEP_MS);
     if (epaperPresent()) {
         Serial.printf(" (panel refresh in %lu s)",
@@ -389,14 +462,26 @@ void loop() {
     telemetryReport(cycle);
 }
 
-// How often this should expect to catch anything: the transmitter experiment
-// sends one packet per ~11.5 s cycle, the two boards run from their own clocks
-// with nothing synchronising them, and this window is open for 100 ms of every
-// ~13 s. That is a capture probability under 1 % per window — a packet roughly
-// every two hours. The window still proves the receiver arms and reports a real
-// noise floor every cycle, which is what it is for; catching a packet needs
-// either a transmitter sending repeatedly or a much wider window, and that is a
-// decision for after the first run.
+// When packets are heard. The window and the sleep are sized against the
+// transmitters' interval, CYCLE_INTERVAL_S, 30 s on the bench. After a packet
+// at t = 0 the receiver sleeps 10 s, flashes for 0.3 s and listens from about
+// 10.3 s to 35.3 s, so the next packet, at 30 s, falls inside the window and
+// closes it; a panel refresh moves the next window about 2 s later, which the
+// gap absorbs. Once locked on, every packet is heard, and `heard` keeps pace with
+// `windows` on the panel. Before the first packet, and again after a
+// transmitter reset moves its schedule, a 25 s window in every ~35 s cycle
+// finds the transmitter within two cycles, though not necessarily its packet 0
+// (_spec/lessons-learned/experiments-rx-link-1213-bench.md). A lost packet
+// costs only itself: the window closes empty at ~35 s, and the next one, from
+// ~45.6 s, hears the packet at 60 s. A 10 s window would close at ~20.3 s,
+// before the next packet, and lock onto every other one. Predicting each
+// arrival and opening a short window instead is the production receiver's job
+// (_spec/arrival-tracking.md).
+//
+// The price is current: the CPU polls GDO0 with the radio in RX for about
+// two-thirds of the time once locked on, tens of milliamps, so this is a
+// firmware for the bench on USB. The 10 s sleep keeps the idle current
+// measurable on battery.
 //
 // Measuring the saving: while the USB cable is plugged in you will NOT see
 // low-power numbers. The USB peripheral stays powered and the host sends a

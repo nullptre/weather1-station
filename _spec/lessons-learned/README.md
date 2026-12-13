@@ -25,3 +25,4 @@ above cite. Conditions at the top, numbers at the bottom.
 | [`cc1101-0901-experimetns.md`](cc1101-0901-experimetns.md) | Transmitter with the radio only. 4.3 µA idle. |
 | [`sht45-0902-experimetns.md`](sht45-0902-experimetns.md) | Transmitter with the SHT45 on the permanent rail. 182 µA idle — the module's LDO and always-on LED, and the reason that rail is switched. |
 | [`tx-firmware-1213-bench.md`](tx-firmware-1213-bench.md) | Built outdoor transmitter on its TPS63900 and pack, running the production firmware. 5.1 µA idle at the pack, its first cycle logs, and the watchdog firing from sleep and running on through an upload. |
+| [`experiments-rx-link-1213-bench.md`](experiments-rx-link-1213-bench.md) | The receiver experiment decoding that transmitter 1 m away: every packet heard once locked on, RSSI around -21 dBm, no CRC failures, and packets 0 and 1 lost to a transmitter reset. |

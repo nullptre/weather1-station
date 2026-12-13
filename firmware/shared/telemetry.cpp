@@ -5,7 +5,8 @@
 // SAADC configuration for the VDD reading. The internal 0.6 V reference with
 // gain 1/6 gives a 3.6 V full-scale range (0.6 / (1/6)), which is the only gain
 // setting that fits a 3.3 V rail without clipping. At 12 bits that is
-// 3600/4096 = 0.879 mV per count.
+// 3600/4096 = 0.879 mV per count. firmware/tx/convert.cpp scales the pack
+// divider's counts the same way; change both together.
 static const uint32_t ADC_FULL_SCALE_MV = 3600;
 static const uint32_t ADC_COUNTS        = 4096;  // 12-bit
 

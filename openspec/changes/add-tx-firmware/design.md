@@ -110,9 +110,10 @@ whatever it returned. Why it is configured this way:
 serial monitor only while USB power is present (bounded, 5 s); telemetry
 (ADC set-up, reset reason latched by the core); pack; flash identified and sent
 to deep power-down; radio configured with the unit's output power and sent to
-SLEEP; SHT45 probed with its rail off again; watchdog started; D(0) taken as
-the current tick. The first wait is then D(0) + OFFSET, so the first packet
-leaves right after boot.
+SLEEP; SHT45 probed with its rail off again; watchdog started. D(0) is the
+tick at which the first cycle starts, after the version banner the core prints
+once `setup()` returns at `CFG_DEBUG=1`. The first wait is then D(0) + OFFSET,
+so the first packet leaves right after boot.
 
 ### Host tests
 

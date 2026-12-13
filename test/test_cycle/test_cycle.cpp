@@ -3,6 +3,7 @@
 #include "convert.h"
 #include "cycle.h"
 #include "fakes.h"
+#include "interval.h"
 #include "packet.h"
 #include "schedule.h"
 #include "unit_config.h"
@@ -11,7 +12,7 @@
 // cycle with fakes behind the drivers. Idle current, the rail switch and USB
 // are bench checks.
 
-static const Ticks INTERVAL = 300 * SCHEDULE_TICKS_PER_SECOND;
+static const Ticks INTERVAL = UNIT_CONFIG.interval_s * SCHEDULE_TICKS_PER_SECOND;
 static const Ticks OFFSET   = SCHEDULE_TRANSMIT_OFFSET;
 
 void setUp() {
@@ -41,7 +42,7 @@ static Packet sentPacket() {
 
 static void test_clock_waits_move_it_to_their_target_unless_passed() {
     fakeClockSet(1000);
-    scheduleStart(300);
+    scheduleStart(UNIT_CONFIG.interval_s);
 
     TEST_ASSERT_EQUAL_UINT32(1000, scheduleWaitDeadline());  // D(0), at once
     TEST_ASSERT_EQUAL_UINT32(1000, scheduleNow());
@@ -60,7 +61,7 @@ static void test_clock_waits_move_it_to_their_target_unless_passed() {
 
 static void test_clock_deadlines_step_by_one_interval_across_the_wrap() {
     fakeClockSet(0xFFFFFF00);
-    scheduleStart(300);
+    scheduleStart(UNIT_CONFIG.interval_s);
 
     const Ticks d0 = scheduleWaitDeadline();
     const Ticks d1 = scheduleWaitDeadline();
@@ -309,16 +310,16 @@ static void test_the_watchdog_is_fed_after_every_send_whatever_it_returned() {
 
 // --- One unit configuration --------------------------------------------------
 
-static void test_every_unit_is_unit_0_on_300_s_at_0_dbm() {
+static void test_every_unit_is_unit_0_on_the_shared_interval_at_0_dbm() {
     TEST_ASSERT_EQUAL_UINT8(0, UNIT_CONFIG.unit_id);
-    TEST_ASSERT_EQUAL_UINT32(300, UNIT_CONFIG.interval_s);
+    TEST_ASSERT_EQUAL_UINT32(CYCLE_INTERVAL_S, UNIT_CONFIG.interval_s);
     TEST_ASSERT_EQUAL_HEX8(CC1101_PATABLE_0DBM, UNIT_CONFIG.patable0);
 
     boot();
     const CycleReport first  = cycleRun();
     TEST_ASSERT_EQUAL_UINT8(0, fake_radio.payload[1]);  // the unit ID byte on the air
     const CycleReport second = cycleRun();
-    TEST_ASSERT_EQUAL_UINT32(300 * SCHEDULE_TICKS_PER_SECOND,
+    TEST_ASSERT_EQUAL_UINT32(CYCLE_INTERVAL_S * SCHEDULE_TICKS_PER_SECOND,
                              (Ticks)(second.deadline - first.deadline));
 }
 
@@ -340,6 +341,6 @@ int main() {
     RUN_TEST(test_the_sequence_counts_through_a_failed_send);
     RUN_TEST(test_the_sequence_restarts_at_0_after_a_reboot);
     RUN_TEST(test_the_watchdog_is_fed_after_every_send_whatever_it_returned);
-    RUN_TEST(test_every_unit_is_unit_0_on_300_s_at_0_dbm);
+    RUN_TEST(test_every_unit_is_unit_0_on_the_shared_interval_at_0_dbm);
     return UNITY_END();
 }

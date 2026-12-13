@@ -39,6 +39,7 @@ firmware/
   shared/        every firmware
     cc1101.*       + cc1101Send(payload, len); cc1101Begin(patable0 = 0 dBm)
     packet.*       NEW, pure: encode/decode, reset-reason codes
+    interval.h     NEW: the cycle interval every firmware uses
     flash.*  sense.*  telemetry.*      unchanged
   tx/            production transmitter
     main.cpp       setup()/loop() shell: boot, begin() calls, print reports
@@ -46,7 +47,7 @@ firmware/
     schedule.*     tick deadlines and the watchdog (FreeRTOS + WDT registers)
     convert.*      pure: SHT45 words -> 0.01 units, ADC counts -> mV,
                    RESETREAS -> reset-reason code
-    unit_config.h  the one {unit id 0, 300 s, 0 dBm} constant
+    unit_config.h  the one {unit id 0, interval.h's interval, 0 dBm} constant
     sht45.*  pack.*  from experiments-tx, returning values
 test/
   fakes/         fake_cc1101, fake_sht45, fake_pack, fake_schedule

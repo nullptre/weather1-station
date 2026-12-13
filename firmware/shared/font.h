@@ -4,7 +4,8 @@
 
 // --- The font the e-paper driver draws with -----------------------------------
 //
-// One monospaced bitmap font, 9 x 16 pixels per cell, printable ASCII only.
+// One monospaced bitmap font, 9 x 16 pixels per cell, printable ASCII and the
+// degree sign.
 // The panel is one bit per pixel, so there is no anti-aliasing to soften an
 // edge and no sub-pixel positioning: the only thing that makes text on it look
 // sharp is a glyph that has enough pixels of its own shape to begin with. A
@@ -19,14 +20,15 @@
 // and the digits stop being distinguishable at a glance.
 //
 // Storage: 16 rows per glyph, two bytes per row, leftmost pixel in bit 7 of the
-// first byte — so 32 bytes per glyph and 3040 for the set. Read with the CPU,
+// first byte — so 32 bytes per glyph and 3072 for the set. Read with the CPU,
 // never bursted over SPI, so it is fine for it to live in flash.
 static const uint8_t FONT_WIDTH     = 9;   // cell width, and the whole advance
 static const uint8_t FONT_HEIGHT    = 16;  // cell height, ascender to descender
 static const uint8_t FONT_ROW_BYTES = 2;   // (FONT_WIDTH + 7) / 8
+static const char    FONT_DEGREE_SIGN = 0x7F;  // the degree sign, right after '~'
 static const char    FONT_FIRST     = ' ';
-static const char    FONT_LAST      = '~';
-static const uint8_t FONT_GLYPHS    = FONT_LAST - FONT_FIRST + 1;  // 95
+static const char    FONT_LAST      = FONT_DEGREE_SIGN;
+static const uint8_t FONT_GLYPHS    = FONT_LAST - FONT_FIRST + 1;  // 96
 
 // The declared size is the compiler's check on the table: a definition of any
 // other length is an error rather than a display that runs off the end of it.

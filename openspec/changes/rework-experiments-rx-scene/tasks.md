@@ -42,7 +42,7 @@ the three builds passing, so each one can be its own commit.
   - The table is 13 glyphs × 34 rows × 3 bytes = 1326 bytes.
   - The comments show `-`, `.`, `/` and `0`–`9` resting on row 30.
   - The em 15 run matched `font.cpp` exactly.
-- [ ] 2.2 With the same recipe at em 15, rasterise `°` (U+00B0) and append it to
+- [x] 2.2 With the same recipe at em 15, rasterise `°` (U+00B0) and append it to
   `FONT_DEJAVU_9X16` as the glyph for 0x7F, with its rows in comments like the rest.
   - In `font.cpp`'s header, add the degree sign to the recipe and the character range.
   - In `font.h`, set `FONT_LAST` to 0x7F and define `FONT_DEGREE_SIGN` (design.md, "The

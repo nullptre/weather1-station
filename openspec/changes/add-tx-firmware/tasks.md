@@ -18,7 +18,7 @@ output or meter reading back. Nothing here uploads to a board on its own.
 
 ## 4. Transmitter boot
 
-- [ ] 4.1 Add `cc1101Send(payload, len)` returning a result and printing nothing, and give `cc1101Begin()` an output-power parameter defaulting to 0 dBm; make `cc1101.h` free of `Arduino.h`; keep `cc1101SendRandomPacket()` for `experiments-tx`; replace the TX-path comment that says production should sleep on GDO0 with a pointer to `_spec/hardware-architecture.md` §19 "The Cycle in Firmware"; verify both experiments environments still build.
+- [x] 4.1 Add `cc1101Send(payload, len)` returning a result and printing nothing, and give `cc1101Begin()` an output-power parameter defaulting to 0 dBm; make `cc1101.h` free of `Arduino.h`; keep `cc1101SendRandomPacket()` for `experiments-tx`; replace the TX-path comment that says production should sleep on GDO0 with a pointer to `_spec/hardware-architecture.md` §19 "The Cycle in Firmware"; verify both experiments environments still build.
 - [ ] 4.2 Create `firmware/tx/` from copies of `experiments-tx`'s `sht45` and `pack`, reshaped to return values without printing per cycle and with `Arduino.h`-free headers; add `unit_config.h` (unit ID 0, 300 s, 0 dBm); write `main.cpp`'s boot sequence per design.md "Boot", with a compile-time check that `convert`'s `RESETREAS` masks match the nRF headers; verify `pio run -e tx` builds.
 - [ ] 4.3 Bench: flash `tx` and paste the boot log; verify it reports the radio, the flash in deep power-down, the SHT45 (or its absence), the pack voltage and the reset reason, and that boot does not wait 5 s for a serial port when USB power is absent.
 

@@ -1,7 +1,8 @@
 #ifndef CC1101_H
 #define CC1101_H
 
-#include <Arduino.h>
+#include <stddef.h>
+#include <stdint.h>
 
 // CC1101 433 MHz transceiver. Transmitters and receivers give the radio the
 // same pads — SPI on D8/D9/D10, CSN on D7, GDO0 on D6, GDO2 on D2 — so one
@@ -9,25 +10,61 @@
 //
 // Both halves of the link are here, though the finished system uses one each:
 // transmitters only ever send and the receiver only ever listens
-// (_spec/arrival-tracking.md). Both paths stay in the driver because the
-// experiments exercise them from either board. Every call leaves the chip in its
-// ~0.2 uA SLEEP state, on the failure paths as well as the successful ones, so
-// the board's idle current can be measured with the radio attached.
+// (_spec/arrival-tracking.md). Every call leaves the chip in its ~0.2 uA SLEEP
+// state, on the failure paths as well as the successful ones, so the board's
+// idle current can be measured with the radio attached.
+//
+// No Arduino types here: the transmitter's cycle includes this header, and the
+// host tests link a fake behind it (_spec/hardware-architecture.md §21).
 
-// Reset the chip, load the 433 MHz configuration, verify the SPI link works in
-// both directions, and leave the radio in SLEEP. Prints what it found.
+// Output power, the value written to PATABLE[0]. TI's recommended settings for
+// the 433 MHz band, with the TX current each one costs (datasheet Table 4):
+//
+//   0x12 = -30 dBm (11.9 mA)   0x34 = -10 dBm (14.5 mA)   0xC8 = +5  dBm (25.8 mA)
+//   0x0E = -20 dBm (12.6 mA)   0x60 =  -5 dBm (16.6 mA)   0xC0 = +10 dBm (29.2 mA)
+//   0x1D = -15 dBm (13.1 mA)   0x84 =   0 dBm (16.9 mA)
+//
+// 0 dBm is the default: it exercises the PA and the supply without needing a
+// well-matched antenna to be safe, and it stays far inside any 433 MHz ISM
+// power limit. An outdoor unit will want 0xC0; the indoor one deliberately less
+// (devices.md section 2).
+static const uint8_t CC1101_PATABLE_0DBM = 0x84;
+
+// Reset the chip, load the 433 MHz configuration and the given output power,
+// verify the SPI link works in both directions, and leave the radio in SLEEP.
+// Prints what it found.
 //
 // Safe to call with no module wired: it reports the absence and every later
 // call becomes a no-op rather than a hang. Returns true if a CC1101 answered.
-bool cc1101Begin();
+bool cc1101Begin(uint8_t patable0 = CC1101_PATABLE_0DBM);
 
 // True if cc1101Begin() found a chip.
 bool cc1101Present();
 
-// Wake the radio, transmit one packet of random bytes, and put it straight
-// back to SLEEP. Prints the payload and the measured air time. Returns false
-// if the radio is absent, never woke, or the transmission did not complete —
-// in which case the chip is still left in SLEEP.
+// How a transmission ended. Every outcome leaves the chip in SLEEP, except
+// CC1101_SEND_NOT_ASLEEP, which is the one that says it may not be.
+enum Cc1101SendResult {
+    CC1101_SEND_OK,
+    CC1101_SEND_NO_RADIO,    // cc1101Begin() found no chip; nothing was attempted
+    CC1101_SEND_BAD_LENGTH,  // payload empty, or longer than the radio's PKTLEN
+    CC1101_SEND_NO_WAKE,     // SO stayed high: the chip never left SLEEP
+    CC1101_SEND_NO_SYNC,     // GDO0 never rose: the transmission never started
+    CC1101_SEND_NO_END,      // GDO0 never fell: the transmission never finished
+    CC1101_SEND_NOT_IDLE,    // the packet ended, but the chip was not in IDLE after it
+    CC1101_SEND_NOT_ASLEEP,  // IDLE never reached afterwards, so SPWD may be ignored;
+                             // outranks every other outcome
+};
+
+// Wake the radio, transmit one packet carrying payload, and put the chip
+// straight back to SLEEP. The radio adds the length byte and the CRC-16.
+// Prints nothing, so it can run inside the transmitter's cycle.
+Cc1101SendResult cc1101Send(const uint8_t *payload, uint8_t len);
+
+// One line describing a result, for a log.
+const char *cc1101SendResultText(Cc1101SendResult result);
+
+// Transmit one packet of random bytes through cc1101Send() and print the
+// outcome and the payload. Returns true if it went out.
 bool cc1101SendRandomPacket(uint32_t cycle);
 
 // What one receive window heard. Filled in by cc1101ReceiveWindow() whether or
@@ -56,9 +93,8 @@ struct Cc1101Rx {
 // nothing returns true: silence is a result.
 //
 // Polls GDO0 for the whole window, which costs full CPU current (~5 mA) for its
-// duration. That is the same compromise the transmit path makes, and the same
-// one a finished receiver should not: hardware-architecture.md section 19 has
-// the MCU sleeping on this pin's interrupt instead.
+// duration. Fine for an experiment; a finished receiver sleeps on this pin's
+// interrupt instead (_spec/hardware-architecture.md §6, "GDO0 and GDO2").
 bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out);
 
 #endif  // CC1101_H

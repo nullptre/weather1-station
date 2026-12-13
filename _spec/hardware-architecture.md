@@ -1418,8 +1418,18 @@ What the diagram does not show, and why:
     change the timeout before the following reset is unverified.
 -   **Nothing is printed before the packet is out.** The cycle's log goes
     to USB after the transmission, so an attached serial monitor cannot
-    move the transmit instant. There is no LED: outdoors nobody looks at
-    it.
+    move the transmit instant.
+-   **The LED speaks once, at the end of boot.** Powering a unit —
+    fitting or changing its pack, or an upload on the bench — is the
+    only time anyone is looking at it, so that is when it reports: green
+    once every part is up, then blue if the pack reads at least 3.2 V or
+    six short red flashes if it reads lower. Blue means a pack was read
+    and is good, so no reading at all (no pack, no divider) is red.
+    3.2 V is a chosen figure, not a limit of the circuit: the unit runs
+    on well below it, to the regulator's 1.8 V minimum input (§16.2), so
+    red asks for fresh cells and is not a failure. A few seconds of light
+    once per boot costs nothing against §16.4; lit between cycles it
+    would shine for nobody.
 -   **The flash chip is touched only at boot**, to identify it and send it
     to deep power-down, where it stays (§16.4).
 

@@ -235,6 +235,15 @@ Two details make the high resistor values work:
   costs nothing real, because §16.4 puts the transmitter's life at the
   cells' shelf life rather than at the circuit's drain.
 
+The price of the filter is lag. The 100 nF behind 2.35 MΩ is a time
+constant of about 0.24 s, so a freshly connected pack reads correctly
+only after about a second, and a decision taken at boot reads the pack
+as late in boot as it can. The LED's pack verdict
+(`hardware-architecture.md` §19) is read after its green flash and
+pause, at least 0.8 s after the pack was connected: within ~3 % of the
+settled value, so only a pack already at the 3.2 V threshold can be
+misjudged.
+
 ## Power
 
 ``` text
@@ -279,7 +288,9 @@ So a builder does not go looking for it:
   case it *would* cover — firmware never reaching `SPWD`, leaving the
   chip in IDLE at ~1.7 mA — is the watchdog's job (§12).
 - **No buttons, no status LED.** Nothing to look at outdoors, and every
-  microamp counts here more than on the receiver (§13).
+  microamp counts here more than on the receiver (§13); the XIAO's own
+  LED is enough for the one indication at boot (`hardware-architecture.md`
+  §19).
 - **Nothing on the BAT pads** — see *Power* above.
 - **No second I²C bus.** The Sense variant's IMU sits on the internal
   `Wire1` (P0.07/P0.27) and cannot collide with the sensor bus (§3.1).

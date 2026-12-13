@@ -35,7 +35,7 @@ back or report what the panel and LED did. Nothing here uploads to a board on it
 
 ## 2. The last reading
 
-- [ ] 2.1 In `main.cpp`, keep the last reading as design.md defines it: the last packet that
+- [x] 2.1 In `main.cpp`, keep the last reading as design.md defines it: the last packet that
   passed the CRC check and decoded with `packetDecode()`. Store its decoded `Packet`, its
   cycle, its length, RSSI and LQI, and its first `PACKET_MAX_LEN` bytes. Also:
   - count CRC failures
@@ -44,7 +44,7 @@ back or report what the panel and LED did. Nothing here uploads to a board on it
     leave the last reading unchanged
 
   Verify `pio run -e experiments-rx` builds.
-- [ ] 2.2 Compose the text scene in the 12-line layout from design.md:
+- [x] 2.2 Compose the text scene in the 12-line layout from design.md:
   - the decoded unit, packet number and reset reason, with names from a `switch` over
     `PACKET_RESET_*`
   - temperature and humidity in signed hundredths, or "no SHT45"

@@ -10,8 +10,8 @@ output back, or report what the LED did. Nothing here uploads to a board on its 
 
 ## 2. Firmware
 
-- [ ] 2.1 Add `PACK_LOW_BELOW_MV = 3200` to `firmware/tx/pack.h` beside `PACK_ABSENT_BELOW_MV`, with a short comment pointing to `_spec/hardware-architecture.md` §19, "The Cycle in Firmware". Verify `pio run -e tx` builds.
-- [ ] 2.2 In `firmware/tx/main.cpp`, add the boot indication per design.md. It is a static function with no `CFG_DEBUG` guard, switching channels with `digitalWrite()`, and takes a fresh `packReadMillivolts()` after the green flash and pause. It prints one log line with that reading and the verdict before flashing the verdict. Call it at the end of `setup()`, after `cycleBegin()` and before the summary `printf`, `watchdogStart()` and `scheduleStart()`. Reword the "The LED stays dark" comment to say it is dark until the boot indication. Verify `pio run -e tx` builds and `pio test -e native` still passes.
+- [x] 2.1 Add `PACK_LOW_BELOW_MV = 3200` to `firmware/tx/pack.h` beside `PACK_ABSENT_BELOW_MV`, with a short comment pointing to `_spec/hardware-architecture.md` §19, "The Cycle in Firmware". Verify `pio run -e tx` builds.
+- [x] 2.2 In `firmware/tx/main.cpp`, add the boot indication per design.md. It is a static function with no `CFG_DEBUG` guard, switching channels with `digitalWrite()`, and takes a fresh `packReadMillivolts()` after the green flash and pause. It prints one log line with that reading and the verdict before flashing the verdict. Call it at the end of `setup()`, after `cycleBegin()` and before the summary `printf`, `watchdogStart()` and `scheduleStart()`. Reword the "The LED stays dark" comment to say it is dark until the boot indication. Verify `pio run -e tx` builds and `pio test -e native` still passes.
 
 ## 3. Bench verification
 

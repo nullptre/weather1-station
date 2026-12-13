@@ -61,7 +61,7 @@ back or report what the panel and LED did. Nothing here uploads to a board on it
 
 ## 3. Bench verification
 
-- [ ] 3.1 Bench, transmitter running on its 30 s interval, receiver on USB: upload
+- [x] 3.1 Bench, transmitter running on its 30 s interval, receiver on USB: upload
   `experiments-rx` and paste the boot log and about 3 minutes of serial output. Verify:
   - each cycle starts with one green flash, and the LED does nothing else in the loop
   - after the first heard packet, every window ends with a packet after about 19.7 s

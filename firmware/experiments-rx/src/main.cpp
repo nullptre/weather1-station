@@ -468,9 +468,11 @@ void loop() {
 // 10.3 s to 35.3 s, so the next packet, at 30 s, falls inside the window and
 // closes it; a panel refresh moves the next window about 2 s later, which the
 // gap absorbs. Once locked on, every packet is heard, and `heard` keeps pace with
-// `windows` on the panel. Before the first packet, a 25 s window in every
-// ~35 s cycle finds the transmitter within two cycles, and a lost packet costs
-// only itself: the window closes empty at ~35 s, and the next one, from
+// `windows` on the panel. Before the first packet, and again after a
+// transmitter reset moves its schedule, a 25 s window in every ~35 s cycle
+// finds the transmitter within two cycles, though not necessarily its packet 0
+// (_spec/lessons-learned/experiments-rx-link-1213-bench.md). A lost packet
+// costs only itself: the window closes empty at ~35 s, and the next one, from
 // ~45.6 s, hears the packet at 60 s. A 10 s window would close at ~20.3 s,
 // before the next packet, and lock onto every other one. Predicting each
 // arrival and opening a short window instead is the production receiver's job

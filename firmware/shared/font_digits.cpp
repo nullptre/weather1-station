@@ -24,10 +24,10 @@
 // differences. (The same tools at em 15 regenerate font.cpp's table byte for
 // byte.)
 //
-//   - The set is the contiguous range '-' through '9', 13 glyphs, so the lookup
-//     is the same c - first as the text font's. It takes in '/', whose
-//     descender reaches 4 rows below the baseline and so leaves 4 empty rows
-//     under every digit, which is cheaper than a special case in the recipe.
+//   - The set is '-' through '9' in code order, 13 glyphs. It takes in '/',
+//     whose descender reaches 4 rows below the baseline and so leaves 4 empty
+//     rows under every digit, which is cheaper than a special case in the
+//     recipe.
 //   - The cell's width is the advance, 24 px, not the ink box. The ink over the
 //     set spans x = 2..22, so a cell cut to the ink would be 20 px wide and set
 //     the digits touching; cut at the advance, each digit keeps 2 px either
@@ -512,5 +512,10 @@ const uint8_t FONT_DEJAVU_24X34[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 
 };
 
-const Font FONT_DIGITS = {FONT_DEJAVU_24X34, DIGITS_WIDTH, DIGITS_HEIGHT, DIGITS_ROW_BYTES,
-                          DIGITS_BASELINE, DIGITS_FIRST, DIGITS_LAST};
+// The characters the table carries, in table order.
+static const char DIGITS_CHARS[] = "-./0123456789";
+static_assert(sizeof(DIGITS_CHARS) - 1 == DIGITS_GLYPHS,
+              "DIGITS_CHARS must list one character per glyph in FONT_DEJAVU_24X34");
+
+const Font FONT_DIGITS = {FONT_DEJAVU_24X34, DIGITS_CHARS, nullptr, DIGITS_WIDTH,
+                          DIGITS_HEIGHT, DIGITS_ROW_BYTES, DIGITS_BASELINE};

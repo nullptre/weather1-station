@@ -11,7 +11,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 1. The descriptor: a character list and per-glyph advances
 
-- [ ] 1.1 Change the `Font` descriptor in `firmware/shared/font.h` to design.md's shape:
+- [x] 1.1 Change the `Font` descriptor in `firmware/shared/font.h` to design.md's shape:
   - `chars` replaces `first` and `last`, and `advances` is added.
   - The text font gets its list, `' '` through `'~'` and then `FONT_DEGREE_SIGN`. Have a script
     write the list, not a hand.

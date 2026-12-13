@@ -29,24 +29,26 @@
 //
 // Storage: each glyph is its cell's rows in order, each row (width + 7) / 8
 // bytes with the leftmost pixel in bit 7 of the first byte, and the glyphs run
-// in character order from `first`. That is 32 bytes per glyph and 3072 for the
-// text font, 102 per glyph and 1326 for the digits. Read with the CPU, never
-// bursted over SPI, so it is fine for them to live in flash.
+// in the order of the font's character list. That is 32 bytes per glyph and
+// 3072 for the text font, 102 per glyph and 1326 for the digits. Read with the
+// CPU, never bursted over SPI, so it is fine for them to live in flash.
 //
 // Each table's declared size is built from its own constants, which its
 // descriptor carries too, so the driver never reads past the end of it: a
 // definition with too many bytes is a compile error, and one with too few is
-// padded with blank rows.
+// padded with blank rows. Each character list is checked against the same
+// glyph count, so a list of the wrong length is a compile error as well.
 
-// A font as the driver draws it. A character outside first..last advances one
-// blank cell.
+// A font as the driver draws it. A character the font does not carry advances
+// one blank cell.
 struct Font {
     const uint8_t *glyphs;
-    uint8_t width;      // cell width, and the whole advance
-    uint8_t height;     // cell height
-    uint8_t row_bytes;  // (width + 7) / 8
-    uint8_t baseline;   // rows from the top of the cell to the baseline
-    char    first, last;
+    const char    *chars;     // the characters carried, in table order
+    const uint8_t *advances;  // per glyph, in table order; null: each advances `width`
+    uint8_t width;            // cell width, and the advance of a character not carried
+    uint8_t height;           // cell height
+    uint8_t row_bytes;        // (width + 7) / 8
+    uint8_t baseline;         // rows from the top of the cell to the baseline
 };
 
 // The text font: 9 x 16, ' ' through '~' and the degree sign.
@@ -55,9 +57,7 @@ static const uint8_t FONT_HEIGHT      = 16;  // ascender to descender
 static const uint8_t FONT_ROW_BYTES   = 2;
 static const uint8_t FONT_BASELINE    = 12;
 static const char    FONT_DEGREE_SIGN = 0x7F;  // right after '~'
-static const char    FONT_FIRST       = ' ';
-static const char    FONT_LAST        = FONT_DEGREE_SIGN;
-static const uint8_t FONT_GLYPHS      = FONT_LAST - FONT_FIRST + 1;  // 96
+static const uint8_t FONT_GLYPHS      = 96;
 
 extern const uint8_t FONT_DEJAVU_9X16[FONT_GLYPHS * FONT_ROW_BYTES * FONT_HEIGHT];
 extern const Font    FONT_TEXT;
@@ -67,9 +67,7 @@ static const uint8_t DIGITS_WIDTH     = 24;
 static const uint8_t DIGITS_HEIGHT    = 34;
 static const uint8_t DIGITS_ROW_BYTES = 3;
 static const uint8_t DIGITS_BASELINE  = 30;
-static const char    DIGITS_FIRST     = '-';
-static const char    DIGITS_LAST      = '9';
-static const uint8_t DIGITS_GLYPHS    = DIGITS_LAST - DIGITS_FIRST + 1;  // 13
+static const uint8_t DIGITS_GLYPHS    = 13;
 
 extern const uint8_t FONT_DEJAVU_24X34[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT];
 extern const Font    FONT_DIGITS;

@@ -63,10 +63,6 @@ Cc1101SendResult cc1101Send(const uint8_t *payload, uint8_t len);
 // One line describing a result, for a log.
 const char *cc1101SendResultText(Cc1101SendResult result);
 
-// Transmit one packet of random bytes through cc1101Send() and print the
-// outcome and the payload. Returns true if it went out.
-bool cc1101SendRandomPacket(uint32_t cycle);
-
 // What one receive window heard. Filled in by cc1101ReceiveWindow() whether or
 // not a packet arrived: on a quiet channel the noise floor is the only reading,
 // and it is the useful one.

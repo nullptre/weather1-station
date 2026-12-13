@@ -158,12 +158,6 @@ static const uint8_t CC1101_CONFIG[] = {
 // index 0 and nothing else, so that costs nothing here, but it is the trap
 // waiting for anyone who adds power ramping or OOK later.
 
-// Payload size drawn per random packet, excluding the length byte the FIFO
-// wants first. ~20 bytes is what hardware-architecture.md section 18 budgets
-// for a real measurement packet.
-static const uint8_t PAYLOAD_MIN = 8;
-static const uint8_t PAYLOAD_MAX = 24;
-
 static bool present = false;
 
 // --- Bus plumbing -------------------------------------------------------------
@@ -561,31 +555,6 @@ const char *cc1101SendResultText(Cc1101SendResult result) {
         case CC1101_SEND_NOT_ASLEEP: return "IDLE never reached afterwards: radio may be left at ~1.7 mA";
     }
     return "unknown result";
-}
-
-bool cc1101SendRandomPacket(uint32_t cycle) {
-    // Random length, random contents. random() was seeded from a floating ADC
-    // pin in setup(), so this differs per boot rather than replaying one
-    // sequence.
-    const uint8_t len = (uint8_t)random(PAYLOAD_MIN, PAYLOAD_MAX + 1);
-    uint8_t payload[PAYLOAD_MAX];
-    for (uint8_t i = 0; i < len; i++) {
-        payload[i] = (uint8_t)random(0, 256);
-    }
-
-    const Cc1101SendResult result = cc1101Send(payload, len);
-
-    Serial.printf("cycle %lu: CC1101 %u B, %s", (unsigned long)cycle, len,
-                  cc1101SendResultText(result));
-    if (result == CC1101_SEND_OK) {
-        Serial.print(":");
-        for (uint8_t i = 0; i < len; i++) {
-            Serial.printf(" %02X", payload[i]);
-        }
-    }
-    Serial.println();
-
-    return result == CC1101_SEND_OK;
 }
 
 bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {

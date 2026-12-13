@@ -68,7 +68,7 @@ back or report what the panel and LED did. Nothing here uploads to a board on it
     (about 17.7 s in a cycle that followed a panel refresh)
   - the decoded packet numbers are consecutive
   - each decoded line agrees with the raw hex on the driver's line above it
-- [ ] 3.2 Bench, same setup: after the first refresh that carries text, report or photograph
+- [x] 3.2 Bench, same setup: after the first refresh that carries text, report or photograph
   the panel. Verify:
   - its lines match design.md's layout and none is cut off
   - the reading matches the serial line for the cycle the panel names

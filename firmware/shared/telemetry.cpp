@@ -45,7 +45,7 @@ float readDieTemperatureC() {
 // tell you "60 % remaining". A real state-of-charge reading needs the voltage
 // *before* the regulator, which needs a divider on one of A0..A5 and so falls
 // outside the on-board-only constraint. The transmitters have one, on D1, read
-// by firmware/experiments-tx/src/pack.cpp.
+// by firmware/tx/pack.cpp.
 //
 // (The XIAO does have an on-board divider on P0.31, readable as
 // analogRead(PIN_VBAT), but it sits on the BAT pad's charger node, which this
@@ -167,9 +167,9 @@ static const uint32_t BLINK_GAP_MS  = 500;
 static const uint32_t BLINK_BLUE_MS = 350;
 
 // The three channels share a common anode on 3V3, so a pin pulled LOW lights
-// its channel. digitalWrite() rather than analogWrite() for the same reason as
-// in main.cpp: analogWrite() leaves the PWM peripheral running, which holds the
-// 16 MHz clock on and would stop the chip ever reaching a low-power state.
+// its channel. digitalWrite() rather than analogWrite(), which leaves the PWM
+// peripheral running and so holds the chip out of its low-power state
+// (_spec/lessons-learned/power-budget-and-onboard-telemetry.md §2).
 static void ledChannel(uint32_t pin, bool on) {
     digitalWrite(pin, on ? LOW : HIGH);
 }

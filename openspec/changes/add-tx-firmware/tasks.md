@@ -38,7 +38,7 @@ output or meter reading back. Nothing here uploads to a board on its own.
 
 ## 7. Retire experiments-tx
 
-- [ ] 7.1 Promote into `_spec/` any note in `firmware/experiments-tx/` that `_spec/` does not already hold, and repoint the references to its files (`_spec/lessons-learned/time-is-counted-in-ticks.md` on the SHT45 retry and on the sleep note, `firmware/shared/telemetry.cpp` on `pack.cpp`); keep the provenance lines that say where a past measurement came from; verify `grep -rn experiments-tx _spec firmware` returns only those provenance lines.
+- [x] 7.1 Promote into `_spec/` any note in `firmware/experiments-tx/` that `_spec/` does not already hold, and repoint the references to its files (`_spec/lessons-learned/time-is-counted-in-ticks.md` on the SHT45 retry and on the sleep note, `firmware/shared/telemetry.cpp` on `pack.cpp`); keep the provenance lines that say where a past measurement came from; verify `grep -rn experiments-tx _spec firmware` returns only those provenance lines.
 - [ ] 7.2 Delete `firmware/experiments-tx/`, `[env:experiments-tx]` and `cc1101SendRandomPacket()`, set `default_envs = tx`, and update the `platformio.ini` comments that mention `experiments-tx`; verify `pio run -e tx`, `pio run -e experiments-rx` and `pio test -e native` all pass.
 
 ## Workflow follow-up

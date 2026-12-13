@@ -145,6 +145,16 @@ Notes:
 - The firmware is already in this mode. `delay()` on this core is
   `vTaskDelay()`, and with `configUSE_TICKLESS_IDLE=1` the idle task
   stops the tick, arms RTC1 COMPARE0 and executes WFE. Nothing to change.
+- System OFF is no alternative for a timed cycle: it can be left only
+  through a reset or a pin change, never a timer, and it restarts the
+  firmware from `setup()` instead of resuming [SRC: `systemOff()`,
+  `cores/nRF5/wiring.c:128`].
+- `analogWrite()` keeps the chip out of this mode. It hands the pin to a
+  HardwarePWM instance and leaves the PWM peripheral running afterwards
+  [SRC: `cores/nRF5/wiring_analog.cpp:69`], and a running PWM keeps
+  requesting the 16 MHz clock even while the CPU is stopped. A pin that
+  has to hold a level through sleep, such as an LED, is driven with
+  `digitalWrite()`, which needs no clock and no peripheral.
 
 **Source note:** the `infocenter.nordicsemi.com` PDF links are dead —
 they 301 to the docs root. Every mirrored copy of the Product
@@ -646,8 +656,7 @@ SPIM3, which keeps drawing current after being disabled unless
 
 Under `firmware/shared/`, the telemetry lives in `telemetry.{h,cpp}`, the QSPI
 flash handling in `flash.{h,cpp}` and the Sense IMU/microphone rails in
-`sense.{h,cpp}` — one copy, built into every firmware in the project, and all
-kept out of each sketch's `main.cpp` so the sleep experiment stays readable.
+`sense.{h,cpp}` — one copy, built into every firmware in the project.
 
 Framework line references verified against
 `framework-arduinoadafruitnrf52 @ 1.10101.0` as installed. Re-check after

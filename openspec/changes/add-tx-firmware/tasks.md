@@ -5,12 +5,12 @@ output or meter reading back. Nothing here uploads to a board on its own.
 
 ## 1. Build environments
 
-- [ ] 1.1 Move the board settings out of `platformio.ini`'s common `[env]` into a named section that every board environment `extends`; verify `pio run -e experiments-tx` and `pio run -e experiments-rx` still build.
-- [ ] 1.2 Add `[env:native]` (`platform = native`, Unity, `test_build_src = yes`, a `build_src_filter` admitting only the pure and cycle modules) with one smoke test; verify `pio test -e native` runs it and passes.
+- [x] 1.1 Move the board settings out of `platformio.ini`'s common `[env]` into a named section that every board environment `extends`; verify `pio run -e experiments-tx` and `pio run -e experiments-rx` still build.
+- [x] 1.2 Add `[env:native]` (`platform = native`, Unity, `test_build_src = yes`, a `build_src_filter` admitting only the pure and cycle modules) with one smoke test; verify `pio test -e native` runs it and passes.
 
 ## 2. Packet codec
 
-- [ ] 2.1 Write `firmware/shared/packet.{h,cpp}` — header, values, mask order, encode, decode, reset-reason codes — including only `<stdint.h>`/`<stddef.h>`; verify `test/test_packet` covers every `radio-packet` scenario (including the exact 8-byte header for packet 258, the reject cases and all eight mask combinations) and passes under `pio test -e native`.
+- [x] 2.1 Write `firmware/shared/packet.{h,cpp}` — header, values, mask order, encode, decode, reset-reason codes — including only `<stdint.h>`/`<stddef.h>`; verify `test/test_packet` covers every `radio-packet` scenario (including the exact 8-byte header for packet 258, the reject cases and all eight mask combinations) and passes under `pio test -e native`.
 
 ## 3. Conversions
 

@@ -14,7 +14,7 @@ output or meter reading back. Nothing here uploads to a board on its own.
 
 ## 3. Conversions
 
-- [ ] 3.1 Write `firmware/tx/convert.{h,cpp}`: SHT45 words to 0.01 °C and unclamped 0.01 %RH, ADC counts to pack millivolts, `RESETREAS` to the reset-reason code with pin, watchdog, software, lockup precedence; verify `test/test_convert` passes, including the SHT45 endpoints (0 → −4500 and −600; 65535 → 13000 and 11900) and a register with several reason bits set.
+- [x] 3.1 Write `firmware/tx/convert.{h,cpp}`: SHT45 words to 0.01 °C and unclamped 0.01 %RH, ADC counts to pack millivolts, `RESETREAS` to the reset-reason code with pin, watchdog, software, lockup precedence; verify `test/test_convert` passes, including the SHT45 endpoints (0 → −4500 and −600; 65535 → 13000 and 11900) and a register with several reason bits set.
 
 ## 4. Transmitter boot
 

@@ -107,7 +107,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 4. Bench verification
 
-- [ ] 4.1 Bench, transmitter running on its 30 s interval, receiver on USB. The user uploads
+- [x] 4.1 Bench, transmitter running on its 30 s interval, receiver on USB. The user uploads
   `experiments-rx` and lets it run through at least two refreshes, about 6 minutes. They paste
   the serial output around each refresh and photograph one white and one black scene. Verify:
   - The panel matches design.md's layout: no hex line, and no glyph cut off or touching its

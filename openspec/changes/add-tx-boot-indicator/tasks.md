@@ -15,7 +15,7 @@ output back, or report what the LED did. Nothing here uploads to a board on its 
 
 ## 3. Bench verification
 
-- [ ] 3.1 Bench, USB attached, pack connected: upload `tx` and paste the boot log and two cycles. Verify the LED shows green, a pause, then blue. Verify the indication line's reading agrees with the `Boot telemetry: pack` line and packet 0's pack voltage to within a few tens of mV. Verify packet 0 is logged after the indication and the LED stays dark through the cycles.
+- [x] 3.1 Bench, USB attached, pack connected: upload `tx` and paste the boot log and two cycles. Verify the LED shows green, a pause, then blue. Verify the indication line's reading agrees with the `Boot telemetry: pack` line and packet 0's pack voltage to within a few tens of mV. Verify packet 0 is logged after the indication and the LED stays dark through the cycles.
 - [ ] 3.2 Bench, USB attached, no pack connected: reset and paste the boot log. Verify the indication line reads below 1000 mV and the LED shows green, then six red flashes.
 - [ ] 3.3 Bench, USB disconnected: connect the pack to the unpowered unit and report what the LED does. Verify green then blue: a freshly connected pack is not misread as low.
 - [ ] 3.4 Bench, USB attached, a bench supply in place of the pack: reset at 3.10 V and again at 3.30 V and paste both indication lines. Verify six red flashes at 3.10 V and blue at 3.30 V.

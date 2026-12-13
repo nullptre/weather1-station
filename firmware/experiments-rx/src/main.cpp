@@ -6,23 +6,25 @@
 #include "epaper.h"     // Waveshare 4.2-inch panel: the receiver's whole UI
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
 #include "sense.h"      // Sense-only IMU + microphone, held off at their rails
+#include "interval.h"   // the transmitters' interval, which the window is sized to
 
 // --- Receiver experiment: listen, report, sleep -------------------------------
 //
-// One cycle = a 100 ms receive window on 433.92 MHz, a line of diagnostics over
-// USB, then ~10 s asleep. Every sixteenth cycle or so the e-paper panel is
-// refreshed as well, which is as often as its 180 s minimum interval allows.
-// The panel works through four scenes, two carrying the same numbers and two
+// One cycle = a green flash, a receive window on 433.92 MHz that stays open for
+// up to 25 s and closes on the first packet, a line of diagnostics over USB,
+// then 10 s asleep. Every sixth cycle or so the e-paper panel is refreshed as
+// well, which is as often as its 180 s minimum interval allows. The panel
+// works through four scenes, two carrying the same numbers and two
 // deliberately empty; updateDisplay() has the sequence and what each scene is
 // for.
 //
 // What each part of a cycle is here to prove:
 //
-//   The radio arms, hears, and gets back to SLEEP. A window that catches
-//   nothing still reports the channel's noise floor, which is the reading that
-//   says the receiver is genuinely listening rather than merely not crashing.
-//   Catching an actual packet is the rarer event — see the note on capture
-//   probability at the end of this file.
+//   The radio arms, hears, and gets back to SLEEP. A window that closes empty
+//   still reports the channel's noise floor, which is the reading that says
+//   the receiver is genuinely listening rather than merely not crashing. With
+//   a transmitter on its interval, every packet is heard — see the note on
+//   when packets are heard at the end of this file.
 //
 //   The panel is an SSD1683 and the hand-written driver speaks its language.
 //   The failure mode this is looking for is silent: a wrong controller
@@ -44,9 +46,18 @@
 // systemOff() in the core's cores/nRF5/wiring.c:128) is not usable here: it can
 // only be left through a reset or a pin change, never a timer, and it restarts
 // the sketch from setup() instead of resuming.
-static const uint32_t AWAKE_MS    = 1000;   // LED on
-static const uint32_t SLEEP_MS    = 10000;  // asleep, LED off
-static const uint32_t RX_WINDOW_MS = 100;   // radio armed and listening
+static const uint32_t GREEN_FLASH_MS = 300;    // LED green, at the start of a cycle
+static const uint32_t RX_WINDOW_MS   = 25000;  // radio listening, until the first packet
+static const uint32_t SLEEP_MS       = 10000;  // asleep, LED off
+
+// Held to the transmitters' interval, so that a change of CYCLE_INTERVAL_S
+// stops this build instead of silently costing packets.
+static_assert(SLEEP_MS < CYCLE_INTERVAL_S * 1000,
+              "the sleep after a packet must end before the next packet: "
+              "choose SLEEP_MS and RX_WINDOW_MS again for this CYCLE_INTERVAL_S");
+static_assert(SLEEP_MS + RX_WINDOW_MS > CYCLE_INTERVAL_S * 1000,
+              "the window after the sleep must reach past the next packet: "
+              "choose SLEEP_MS and RX_WINDOW_MS again for this CYCLE_INTERVAL_S");
 
 // The XIAO nRF52840's "LED_BUILTIN" is one of three separate LEDs (red, green,
 // blue) behind a single lens, so a color is just a mix of the three channels.
@@ -64,26 +75,6 @@ static void setLed(bool red, bool green, bool blue) {
     digitalWrite(LED_RED,   red   ? LOW : HIGH);
     digitalWrite(LED_GREEN, green ? LOW : HIGH);
     digitalWrite(LED_BLUE,  blue  ? LOW : HIGH);
-}
-
-// Two blinks, used to acknowledge a step of the cycle that worked: green for a
-// packet the receive window actually caught. The LED is already solid green for
-// the awake window, so a blink can only be seen as a gap in that green — each
-// pulse goes dark first and lights up again — and the green is restored at the
-// end, leaving the LED exactly as it was found. The four pauses stretch the
-// awake window by about half a second per pair.
-static const uint32_t BLINK_MS = 120;
-static const uint32_t BEFORE_BLINKS_MS = 700;
-
-static void blinkTwice(bool red, bool green, bool blue) {
-    delay(BEFORE_BLINKS_MS);
-    for (uint8_t i = 0; i < 2; i++) {
-        setLed(false, false, false);
-        delay(BLINK_MS);
-        setLed(red, green, blue);
-        delay(BLINK_MS);
-    }
-    setLed(false, false, false);  // back to the awake window's green
 }
 
 // --- What the panel gets to say -----------------------------------------------
@@ -183,10 +174,13 @@ static const char *const *composeScene(uint32_t cycle) {
                  (unsigned long)stats.crc_failures);
     } else {
         snprintf(text[3], sizeof(text[3]), "no packet heard yet");
-        snprintf(text[4], sizeof(text[4]), "a 100 ms window catches");
-        snprintf(text[5], sizeof(text[5]), "about 1 percent of a");
-        snprintf(text[6], sizeof(text[6]), "transmitter's 11.5 s cycle");
-        text[7][0] = '\0';
+        snprintf(text[4], sizeof(text[4]), "listening up to %lu s per cycle, stopping",
+                 (unsigned long)(RX_WINDOW_MS / 1000));
+        snprintf(text[5], sizeof(text[5]), "on a packet, then asleep for %lu s",
+                 (unsigned long)(SLEEP_MS / 1000));
+        snprintf(text[6], sizeof(text[6]), "once found, a transmitter sending every");
+        snprintf(text[7], sizeof(text[7]), "%lu s is heard every time",
+                 (unsigned long)CYCLE_INTERVAL_S);
     }
 
     snprintf(text[8], sizeof(text[8]), "rail %u.%03u V          die %d.%u C",
@@ -278,7 +272,8 @@ void setup() {
     }
 
     Serial.println("Weather station receiver starting");
-    Serial.printf("Receive experiment: %lu ms window per cycle, %lu ms asleep\n",
+    Serial.printf("Receive experiment: up to %lu ms window per cycle, closed by "
+                  "a packet, %lu ms asleep\n",
                   (unsigned long)RX_WINDOW_MS, (unsigned long)SLEEP_MS);
 
     // Reported rather than done here: senseChipsPowerOff() already ran at the
@@ -316,44 +311,32 @@ void loop() {
     static uint32_t cycle = 0;
     cycle++;
 
-    // Another color, so a cycle is easy to tell apart from the boot indicator.
+    // One green flash per cycle, a different color from the boot indicator's
+    // blue. It is all the LED does in the loop.
     setLed(false, true, false);
-    Serial.printf("cycle %lu: awake, LED on\n", (unsigned long)cycle);
+    Serial.printf("cycle %lu: awake\n", (unsigned long)cycle);
+    delay(GREEN_FLASH_MS);
+    setLed(false, false, false);
 
     flashWake();
     flashVerify(cycle);
-    setLed(false, false, false);
 
-    // Arm the receiver for 100 ms, read out whatever arrived, and put the radio
-    // back into its ~0.2 uA power-down state for the rest of the cycle. It
-    // returns there on every path, including the failure ones. Two green blinks
-    // report a packet actually caught; a cycle that stays solid green heard
-    // only noise, which is the expected outcome of most windows.
+    // Listen for up to RX_WINDOW_MS; the driver closes the window as soon as a
+    // packet has been read out. It puts the radio back into its ~0.2 uA
+    // power-down state for the rest of the cycle, on every path, including the
+    // failure ones.
     Cc1101Rx rx;
     if (cc1101ReceiveWindow(cycle, RX_WINDOW_MS, &rx)) {
         recordWindow(cycle, rx);
-        if (rx.packet) {
-            blinkTwice(false, true, false);
-        }
     }
-
-    delay(AWAKE_MS);
-
-    // Blink the rail voltage out on the LED. Debug builds only: an LED costs
-    // roughly a milliamp while lit, two orders of magnitude above the idle
-    // budget, so it is not something a battery build should spend current on.
-#if CFG_DEBUG
-    telemetryVisualizeLed();
-#endif
 
     // Redraw the panel if 180 s have passed since the last refresh; otherwise
     // this returns having touched nothing. The interval is the panel's, not
     // this experiment's, and it is enforced inside the display module.
     updateDisplay(cycle);
 
-    setLed(false, false, false);
     flashSleep();
-    Serial.printf("cycle %lu: LED off, flash in deep power-down, sleeping %lu ms",
+    Serial.printf("cycle %lu: flash in deep power-down, sleeping %lu ms",
                   (unsigned long)cycle, (unsigned long)SLEEP_MS);
     if (epaperPresent()) {
         Serial.printf(" (panel refresh in %lu s)",
@@ -389,14 +372,24 @@ void loop() {
     telemetryReport(cycle);
 }
 
-// How often this should expect to catch anything: the transmitter experiment
-// sends one packet per ~11.5 s cycle, the two boards run from their own clocks
-// with nothing synchronising them, and this window is open for 100 ms of every
-// ~13 s. That is a capture probability under 1 % per window — a packet roughly
-// every two hours. The window still proves the receiver arms and reports a real
-// noise floor every cycle, which is what it is for; catching a packet needs
-// either a transmitter sending repeatedly or a much wider window, and that is a
-// decision for after the first run.
+// When packets are heard. The window and the sleep are sized against the
+// transmitters' interval, CYCLE_INTERVAL_S, 30 s on the bench. After a packet
+// at t = 0 the receiver sleeps 10 s, flashes for 0.3 s and listens from about
+// 10.3 s to 35.3 s, so the next packet, at 30 s, falls inside the window and
+// closes it; a panel refresh moves the window about 2 s later, which the gap
+// absorbs. Once locked on, every packet is heard, and `heard` keeps pace with
+// `windows` on the panel. Before the first packet, a 25 s window in every
+// ~35 s cycle finds the transmitter within two cycles, and a lost packet costs
+// only itself: the window closes empty at ~35 s, and the next one, from
+// ~45.6 s, hears the packet at 60 s. A 10 s window would close at ~20.3 s,
+// before the next packet, and lock onto every other one. Predicting each
+// arrival and opening a short window instead is the production receiver's job
+// (_spec/arrival-tracking.md).
+//
+// The price is current: the CPU polls GDO0 with the radio in RX for about
+// two-thirds of the time once locked on, tens of milliamps, so this is a
+// firmware for the bench on USB. The 10 s sleep keeps the idle current
+// measurable on battery.
 //
 // Measuring the saving: while the USB cable is plugged in you will NOT see
 // low-power numbers. The USB peripheral stays powered and the host sends a

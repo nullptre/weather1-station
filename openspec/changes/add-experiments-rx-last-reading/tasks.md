@@ -5,7 +5,7 @@ back or report what the panel and LED did. Nothing here uploads to a board on it
 
 ## 1. The cycle and the LED
 
-- [ ] 1.1 In `firmware/experiments-rx/src/main.cpp`, give `loop()` the cycle described in
+- [x] 1.1 In `firmware/experiments-rx/src/main.cpp`, give `loop()` the cycle described in
   design.md. Cover:
   - a 300 ms green flash at the start of each loop
   - a 25 s receive window and a 10 s sleep

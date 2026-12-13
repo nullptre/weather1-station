@@ -5,7 +5,8 @@
 // SAADC configuration for the VDD reading. The internal 0.6 V reference with
 // gain 1/6 gives a 3.6 V full-scale range (0.6 / (1/6)), which is the only gain
 // setting that fits a 3.3 V rail without clipping. At 12 bits that is
-// 3600/4096 = 0.879 mV per count.
+// 3600/4096 = 0.879 mV per count. firmware/tx/convert.cpp scales the pack
+// divider's counts the same way; change both together.
 static const uint32_t ADC_FULL_SCALE_MV = 3600;
 static const uint32_t ADC_COUNTS        = 4096;  // 12-bit
 
@@ -44,7 +45,7 @@ float readDieTemperatureC() {
 // tell you "60 % remaining". A real state-of-charge reading needs the voltage
 // *before* the regulator, which needs a divider on one of A0..A5 and so falls
 // outside the on-board-only constraint. The transmitters have one, on D1, read
-// by firmware/experiments-tx/src/pack.cpp.
+// by firmware/tx/pack.cpp.
 //
 // (The XIAO does have an on-board divider on P0.31, readable as
 // analogRead(PIN_VBAT), but it sits on the BAT pad's charger node, which this
@@ -166,9 +167,9 @@ static const uint32_t BLINK_GAP_MS  = 500;
 static const uint32_t BLINK_BLUE_MS = 350;
 
 // The three channels share a common anode on 3V3, so a pin pulled LOW lights
-// its channel. digitalWrite() rather than analogWrite() for the same reason as
-// in main.cpp: analogWrite() leaves the PWM peripheral running, which holds the
-// 16 MHz clock on and would stop the chip ever reaching a low-power state.
+// its channel. digitalWrite() rather than analogWrite(), which leaves the PWM
+// peripheral running and so holds the chip out of its low-power state
+// (_spec/lessons-learned/power-budget-and-onboard-telemetry.md §2).
 static void ledChannel(uint32_t pin, bool on) {
     digitalWrite(pin, on ? LOW : HIGH);
 }

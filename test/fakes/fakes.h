@@ -1,0 +1,82 @@
+#ifndef FAKES_H
+#define FAKES_H
+
+#include <stdint.h>
+
+#include <string>
+
+#include "cc1101.h"
+#include "schedule.h"
+#include "sht45.h"
+
+// Hand-written fakes, linked behind the transmitter's driver headers in the
+// host tests (_spec/hardware-architecture.md §21). Each records what it was
+// asked and returns what the test scripted. They share one clock: waits move
+// it to their target unless the target has passed, and the other fakes move it
+// by the duration a test scripts for them.
+//
+// They encode what we believe the hardware does; the bench is what checks
+// that, and a fake changes whenever the bench contradicts it.
+
+// Every call the cycle makes, one letter each, in order:
+//   D  scheduleWaitDeadline()    M  sht45Measure()     P  packReadMillivolts()
+//   T  scheduleWaitTransmit()    S  cc1101Send()       F  watchdogFeed()
+extern std::string fake_log;
+
+// --- Clock and watchdog (fake_schedule.cpp) ---------------------------------
+
+void  fakeClockSet(Ticks now);
+void  fakeClockAdvance(Ticks ticks);
+
+struct FakeWatchdog {
+    bool     started;
+    uint32_t interval_s;
+    uint32_t feeds;
+    Ticks    fed_at;  // the clock at the last feed
+};
+extern FakeWatchdog fake_watchdog;
+
+// --- Radio (fake_cc1101.cpp) -------------------------------------------------
+
+struct FakeRadio {
+    bool             present  = true;
+    Cc1101SendResult result   = CC1101_SEND_OK;
+    Ticks            duration = 0;  // how long a send takes
+    uint32_t         sends    = 0;
+    Ticks            sent_at  = 0;  // the clock when the last send started
+    uint8_t          payload[64] = {};
+    uint8_t          len      = 0;
+};
+extern FakeRadio fake_radio;
+
+// --- SHT45 (fake_sht45.cpp) --------------------------------------------------
+
+struct FakeSensor {
+    bool        present  = true;
+    Sht45Result result   = SHT45_RESULT_OK;
+    uint16_t    t_word   = 0x6666;  // 25.00 °C
+    uint16_t    rh_word  = 0x8000;  // 56.50 %RH
+    uint8_t     attempts = 1;
+    Ticks       duration = 0;       // how long a measurement takes
+    uint32_t    measures = 0;
+};
+extern FakeSensor fake_sensor;
+
+// --- Pack voltage (fake_pack.cpp) --------------------------------------------
+
+struct FakePack {
+    uint16_t mv       = 4300;
+    Ticks    duration = 0;  // how long a reading takes
+};
+extern FakePack fake_pack;
+
+// --- All of them ---------------------------------------------------------------
+
+// The clock's and the watchdog's part of fakesReset().
+void fakeScheduleReset();
+
+// Put every fake back to its default: the clock at 0, an empty log, a sensor
+// and a radio present and working, a divider fitted, nothing taking any time.
+void fakesReset();
+
+#endif  // FAKES_H

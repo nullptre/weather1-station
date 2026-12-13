@@ -54,24 +54,15 @@ static const uint8_t  SHT45_MAX_ATTEMPTS = 4;
 static bool     sht45_ok     = false;  // did a sensor answer during sht45Begin()?
 static uint32_t sht45_serial = 0;
 
-// How a transfer ended. Named rather than a bool because the retry below has to
-// tell "still busy" apart from "answered with corrupt data" — the first is worth
-// waiting out, the second never is — and because a failed reading should say in
-// the log which of the two it was.
-enum Sht45Result {
-    SHT45_RESULT_OK,
-    SHT45_RESULT_CMD_NACK,   // the command byte itself was not acknowledged
-    SHT45_RESULT_NO_ANSWER,  // the read was NACKed: absent, unpowered, or busy
-    SHT45_RESULT_BAD_CRC,    // six bytes came back and failed their checksums
-};
-
-static const char *sht45ResultName(Sht45Result result) {
+const char *sht45ResultText(Sht45Result result) {
     switch (result) {
-        case SHT45_RESULT_OK:       return "ok";
-        case SHT45_RESULT_CMD_NACK: return "command not acknowledged";
+        case SHT45_RESULT_OK:        return "ok";
+        case SHT45_RESULT_BUS_LOW:   return "bus not pulled up with the rail on";
+        case SHT45_RESULT_CMD_NACK:  return "command not acknowledged";
         case SHT45_RESULT_NO_ANSWER: return "no answer";
-        default:                    return "checksum failed";
+        case SHT45_RESULT_BAD_CRC:   return "checksum failed";
     }
+    return "unknown result";
 }
 
 // --- The bus ------------------------------------------------------------------
@@ -128,14 +119,18 @@ static void sht45RailOff() {
 // Low is reported here; high goes on to Wire.begin(), which enables the internal
 // pull-ups (Wire_nRF52.cpp:56,62), so the address is NACKed and
 // endTransmission() returns 2.
-static bool sht45BusIdle() {
+//
+// Which line was low is printed only at boot; a cycle reports the result.
+static bool sht45BusIdle(bool report) {
     const bool sda = digitalRead(SDA) == HIGH;
     const bool scl = digitalRead(SCL) == HIGH;
     if (!sda || !scl) {
-        Serial.printf("SHT45: bus not pulled up with the rail on (SDA %s, SCL %s): "
-                      "module unpowered or a line shorted, check D3 and the rail "
-                      "switch; skipping\n",
-                      sda ? "high" : "LOW", scl ? "high" : "LOW");
+        if (report) {
+            Serial.printf("SHT45: bus not pulled up with the rail on (SDA %s, SCL %s): "
+                          "module unpowered or a line shorted, check D3 and the rail "
+                          "switch\n",
+                          sda ? "high" : "LOW", scl ? "high" : "LOW");
+        }
         return false;
     }
     return true;
@@ -145,9 +140,9 @@ static bool sht45BusIdle() {
 // SPI uses and for the same reason: a peripheral left enabled is a peripheral
 // that may still be drawing current while the board is meant to be idle. Here
 // the module's rail goes with it.
-static bool sht45BusBegin() {
+static bool sht45BusBegin(bool report) {
     sht45RailOn();
-    if (!sht45BusIdle()) {
+    if (!sht45BusIdle(report)) {
         sht45RailOff();
         return false;
     }
@@ -178,7 +173,8 @@ static bool sht45Command(uint8_t cmd) {
 // Checking it is not optional. A half-connected or browning-out module answers
 // with 0xFF bytes, and 0xFFFF converts to a perfectly plausible-looking 130 C
 // at 119 %RH. The checksum is the only thing that separates that from a real
-// reading, and it is why a failed read here prints an error instead of a number.
+// reading, and it is why a failed read leaves the values out of the packet
+// instead of sending a number.
 static uint8_t sht45Crc(const uint8_t *data, size_t len) {
     uint8_t crc = 0xFF;
     for (size_t i = 0; i < len; i++) {
@@ -192,7 +188,7 @@ static uint8_t sht45Crc(const uint8_t *data, size_t len) {
 
 // Read six bytes — two 16-bit words, each followed by its checksum — and return
 // the two words with both checksums verified. Silent: it records why it failed
-// and leaves the reporting to the caller, which is what lets a retry stay quiet.
+// and leaves the reporting to the caller.
 static Sht45Result sht45ReadWords(uint16_t *first, uint16_t *second) {
     uint8_t buf[6];
     if (Wire.requestFrom(SHT45_ADDR, sizeof(buf)) != sizeof(buf)) {
@@ -257,8 +253,8 @@ static Sht45Result sht45Exchange(uint8_t cmd, uint32_t wait_ms,
 bool sht45Begin() {
     sht45_ok = false;
 
-    if (!sht45BusBegin()) {
-        Serial.println("SHT45: bus unusable, sensor steps will be skipped");
+    if (!sht45BusBegin(true)) {
+        Serial.println("SHT45: bus unusable, no temperature or humidity until the next boot");
         return false;
     }
 
@@ -282,8 +278,8 @@ bool sht45Begin() {
     sht45BusEnd();
 
     if (result != SHT45_RESULT_OK) {
-        Serial.printf("SHT45: %s at 0x%02X, sensor steps will be skipped\n",
-                      sht45ResultName(result), SHT45_ADDR);
+        Serial.printf("SHT45: %s at 0x%02X, no temperature or humidity until the next boot\n",
+                      sht45ResultText(result), SHT45_ADDR);
         return false;
     }
 
@@ -300,66 +296,21 @@ bool sht45Present() {
     return sht45_ok;
 }
 
-bool sht45Read(uint32_t cycle) {
-    if (!sht45_ok) {
-        Serial.printf("cycle %lu: SHT45 absent, no reading\n", (unsigned long)cycle);
-        return false;
-    }
+Sht45Result sht45Measure(uint16_t *t_word, uint16_t *rh_word, uint8_t *attempts) {
+    *attempts = 0;
 
-    if (!sht45BusBegin()) {
-        return false;
+    if (!sht45BusBegin(false)) {
+        return SHT45_RESULT_BUS_LOW;
     }
 
     // The CPU stops for the conversion rather than spinning through it: the wait
-    // inside sht45Exchange() is delay(), which is vTaskDelay() on this core —
-    // see the note on the sleep in main.cpp.
-    const uint32_t started = micros();
-
-    uint16_t t_ticks = 0, rh_ticks = 0;
-    uint8_t  attempts = 0;
+    // inside sht45Exchange() is delay(), which is vTaskDelay() on this core, so
+    // the task blocks and the core sleeps.
     const Sht45Result result =
-        sht45Exchange(SHT45_CMD_MEASURE_HIGH, SHT45_MEASURE_MS,
-                      &t_ticks, &rh_ticks, &attempts);
+        sht45Exchange(SHT45_CMD_MEASURE_HIGH, SHT45_MEASURE_MS, t_word, rh_word, attempts);
 
-    // Elapsed time is in units of 976.6 us whatever it prints, because micros()
-    // is the FreeRTOS tick in disguise on this core
-    // (_spec/lessons-learned/time-is-counted-in-ticks.md). It is here to show
-    // roughly what a reading costs the awake window, not to time the bus.
-    const uint32_t elapsed = micros() - started;
-
-    // Switch the peripheral off before printing: the USB write is far slower
-    // than the bus teardown, and nothing about the reading needs TWIM enabled.
     sht45BusEnd();
-
-    if (result != SHT45_RESULT_OK) {
-        Serial.printf("cycle %lu: SHT45 read failed after %u attempt%s: %s\n",
-                      (unsigned long)cycle, attempts, attempts == 1 ? "" : "s",
-                      sht45ResultName(result));
-        return false;
-    }
-
-    // Datasheet section 4.6. Both scales are over 2^16 - 1, not 2^16.
-    const float t_c = -45.0f + 175.0f * (float)t_ticks / 65535.0f;
-    const float rh  = -6.0f + 125.0f * (float)rh_ticks / 65535.0f;
-
-    // The humidity formula runs slightly past its endpoints by design — the
-    // datasheet asks for the result to be limited to 0-100 %RH afterwards. The
-    // raw ticks are printed alongside, so a reading that was clipped is still
-    // recognisable as such in the log.
-    const float rh_clamped = rh < 0.0f ? 0.0f : (rh > 100.0f ? 100.0f : rh);
-
-    // Loud when it happens, invisible when it does not: needing a second attempt
-    // means the nominal wait no longer covers the conversion, which is worth
-    // seeing long before it becomes a failed reading.
-    if (attempts > 1) {
-        Serial.printf("cycle %lu: SHT45 answered on attempt %u\n",
-                      (unsigned long)cycle, attempts);
-    }
-
-    Serial.printf("cycle %lu: SHT45 %.2f C, %.2f %%RH (raw %04X/%04X, %lu us)\n",
-                  (unsigned long)cycle, t_c, rh_clamped, t_ticks, rh_ticks,
-                  (unsigned long)elapsed);
-    return true;
+    return result;
 }
 
 // What this costs, and what the idle measurement should therefore show.
@@ -369,9 +320,9 @@ bool sht45Read(uint32_t cycle) {
 // drawing its ~180 uA plus 33 uA through the gate pull-up. The CPU sleeps
 // through both waits, so that is all the reading costs.
 //
-// Idle: this is the number the experiment is for. With the rail off and both
-// lines parked low, the module should cost nothing, and idle should come back
-// to what this board measures without it — 4.3 uA with the radio attached
+// Idle: with the rail off and both lines parked low, the module should cost
+// nothing, and idle should come back to what this board measures without it —
+// 4.3 uA with the radio attached
 // (_spec/lessons-learned/cc1101-0901-experimetns.md) — plus the P-FET's
 // off-state leakage, budgeted at ~0.1 uA and never measured. The same board
 // with the module on a permanent rail idled at 182 uA

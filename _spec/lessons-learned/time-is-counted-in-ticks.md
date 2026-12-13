@@ -86,7 +86,7 @@ Compounded, `delay(10)` guarantees only about **8.8 ms**.
 **The rule: never let a hardware timing requirement rest on `delay()`
 alone.** Ask for a couple of milliseconds more than the datasheet
 demands, and where the device allows it, make the operation check itself
-instead — the SHT45 read in `firmware/experiments-tx/src/sht45.cpp` retries
+instead — the SHT45 read in `firmware/tx/sht45.cpp` retries
 until the sensor stops NACKing its address, which turns the wait into an
 optimisation rather than a correctness requirement.
 
@@ -96,18 +96,54 @@ optimisation rather than a correctness requirement.
 for its entire duration — right for the ~16 µs of bit-banging in
 `flash.cpp`, wrong for anything measured in milliseconds.
 
+## The tick count wraps every 48.5 days, and `millis()` jumps
+
+`TickType_t` is 32 bits here [SRC:
+`cores/nRF5/freertos/config/FreeRTOSConfig.h:60`,
+`cores/nRF5/freertos/portable/CMSIS/nrf52/portmacro_cmsis.h:64`], so at
+1024 ticks/s the count wraps every 2³² / 1024 s = **4,194,304 s ≈ 48.5
+days** — some 75 times over a transmitter's decade of service.
+
+The count itself wraps cleanly, modulo 2³². What the core derives from it
+does not [SRC: `cores/nRF5/rtos.h:65-66`]:
+
+``` c
+#define tick2ms(tck)  ( ( ((uint64_t)(tck)) * 1000) / configTICK_RATE_HZ )
+#define tick2us(tck)  ( ( ((uint64_t)(tck)) * 1000000) / configTICK_RATE_HZ )
+```
+
+-   **`millis()` never reaches 2³².** It tops out at 4,194,303,999 and
+    drops to 0 when the ticks wrap, instead of wrapping at 2³² ms
+    (49.7 days) as on other Arduino cores. `millis() - start` taken
+    across that drop comes out **100,663,296 ms (~28 h) too large**.
+-   **`micros()` is truncated to 32 bits**, so it wraps every 2³² µs
+    (71.6 min) — cleanly, except at the tick wrap, where it jumps and
+    `micros() - start` comes out ~1,879 s (~31 min) too large.
+
+Either way, a timeout measured across the tick wrap fires at once. In a
+driver's millisecond wait that costs one aborted operation per 48.5
+days. In a schedule it costs the phase, so **a schedule counts in
+ticks**: `vTaskDelayUntil()` compares tick counts and handles the wrap
+itself [SRC: `cores/nRF5/freertos/Source/tasks.c:1233-1267`]. Given a
+deadline that has already passed, it does not block — it returns at
+once and still advances the anchor by the full increment, so an overrun
+costs one late wake, never the phase. It returns nothing on this core's
+FreeRTOS version, so code that needs to know it overran compares the
+tick count with the deadline itself.
+
 ## What this does not affect
 
 `millis()` is the same tick counter [SRC: `delay.c:29-31`], and the
 tickless idle code corrects the tick from the RTC after a sleep, so
-elapsed-time measurements across a sleep are real. The 10 s sleep
+elapsed-time measurements across a sleep are real, the wrap above
+aside. The 10 s sleep
 measuring back as 10000 ms in the logs is a genuine result, not a
 tautology.
 
 ## Related
 
-- The sleep this tick drives, and why `delay()` is the right way to
-  reach it: the note on the sleep in
-  `firmware/experiments-tx/src/main.cpp`.
+- The sleep this tick drives, and why a blocking wait is the right way
+  to reach it: [`power-budget-and-onboard-telemetry.md`](power-budget-and-onboard-telemetry.md)
+  §2.
 - The other class of trap where the code looks right and the number is
   wrong: [`cc1101-over-nrf52840-spi.md`](cc1101-over-nrf52840-spi.md).

@@ -64,9 +64,9 @@ static const uint8_t MARCSTATE_RXFIFO_OVERFLOW = 0x11;
 // The entries this firmware actually depends on, rather than inherits:
 //
 //   IOCFG0  0x06  GDO0 asserts when the sync word has been sent and de-asserts
-//                 at the end of the packet. That pair of edges is how the TX
-//                 is timed below, and it is the pin both wiring specs
-//                 give to D6.
+//                 at the end of the packet. That pair of edges is how the
+//                 send path knows the packet started and ended, and it is
+//                 the pin both wiring specs give to D6.
 //   IOCFG1  0x2E  3-state, and not optional: GDO1 is multiplexed onto MISO, so
 //                 anything else here fights the SPI bus.
 //   IOCFG2  0x2E  3-state. A transmitter leaves the pad unwired; a receiver
@@ -75,7 +75,7 @@ static const uint8_t MARCSTATE_RXFIFO_OVERFLOW = 0x11;
 //   FREQ2/1/0     433.919830 MHz with the module's 26 MHz crystal:
 //                 FREQ = f_carrier x 2^16 / 26 MHz = 0x10B071.
 //   PKTCTRL0 0x05 variable length, CRC on, whitening off. The first FIFO byte
-//                 is the length, which is what makes a random-length packet
+//                 is the length, which is what makes a packet of any length
 //                 one write rather than a register change.
 //   PKTCTRL1 0x04 APPEND_STATUS on, so a received packet carries two extra
 //                 bytes after the payload: RSSI, then LQI with the CRC result
@@ -96,6 +96,12 @@ static const uint8_t MARCSTATE_RXFIFO_OVERFLOW = 0x11;
 //
 // This table lives in flash and is deliberately never handed to SPI.transfer()
 // — see writeReg() for why that would silently do nothing.
+//
+// PKTLEN is the longest payload variable-length mode accepts, so it is also
+// the bound cc1101Send() checks: the length byte plus 61 bytes fits the 64-byte
+// TX FIFO.
+static const uint8_t CC1101_MAX_PAYLOAD = 0x3D;
+
 static const uint8_t CC1101_CONFIG[] = {
     0x2E,  // 0x00 IOCFG2    GDO2: 3-state (unused so far)
     0x2E,  // 0x01 IOCFG1    GDO1: 3-state (shared with MISO)
@@ -103,7 +109,7 @@ static const uint8_t CC1101_CONFIG[] = {
     0x47,  // 0x03 FIFOTHR   ADC retention on, FIFO threshold 33/32
     0xD3,  // 0x04 SYNC1
     0x91,  // 0x05 SYNC0
-    0x3D,  // 0x06 PKTLEN    max length in variable-length mode
+    CC1101_MAX_PAYLOAD,  // 0x06 PKTLEN    max length in variable-length mode
     0x04,  // 0x07 PKTCTRL1  append RSSI/LQI status, no address check
     0x05,  // 0x08 PKTCTRL0  variable length, CRC on, no whitening
     0x00,  // 0x09 ADDR
@@ -146,29 +152,11 @@ static const uint8_t CC1101_CONFIG[] = {
     0x09,  // 0x2E TEST0     VCO high-current option off, for 433 MHz
 };
 
-// Output power, PATABLE index 0. TI's recommended settings for the 433 MHz
-// band, with the TX current each one costs (datasheet Table 4):
-//
-//   0x12 = -30 dBm (11.9 mA)   0x34 = -10 dBm (14.5 mA)   0xC8 = +5  dBm (25.8 mA)
-//   0x0E = -20 dBm (12.6 mA)   0x60 =  -5 dBm (16.6 mA)   0xC0 = +10 dBm (29.2 mA)
-//   0x1D = -15 dBm (13.1 mA)   0x84 =   0 dBm (16.9 mA)
-//
-// 0 dBm is the experiment's default: it exercises the PA and the supply
-// without needing a well-matched antenna to be safe, and it keeps this sketch
-// far inside any 433 MHz ISM power limit. An outdoor unit will want 0xC0; the
-// indoor one deliberately less (devices.md section 2).
-//
-// Only index 0 survives a trip through SLEEP — the rest of the PATABLE is lost
-// (datasheet section 10.6). FREND0 above selects index 0 and nothing else, so
-// that costs nothing here, but it is the trap waiting for anyone who adds
-// power ramping or OOK later.
-static const uint8_t CC1101_PA_POWER = 0x84;  // 0 dBm
-
-// Payload size drawn per packet, excluding the length byte the FIFO wants
-// first. ~20 bytes is what hardware-architecture.md section 18 budgets for a
-// real measurement packet.
-static const uint8_t PAYLOAD_MIN = 8;
-static const uint8_t PAYLOAD_MAX = 24;
+// The output power is PATABLE index 0, chosen by the caller of cc1101Begin()
+// from the table in cc1101.h. Only index 0 survives a trip through SLEEP — the
+// rest of the PATABLE is lost (datasheet section 10.6). FREND0 above selects
+// index 0 and nothing else, so that costs nothing here, but it is the trap
+// waiting for anyone who adds power ramping or OOK later.
 
 static bool present = false;
 
@@ -276,9 +264,9 @@ static uint8_t readStatusReg(uint8_t addr) {
 }
 
 // The FIFO is the one place a burst is worth having, and it is safe: the
-// payload is a stack array, so EasyDMA can reach it. rx_buf is null because the
-// two-argument transfer() overload reads back into the same buffer it sent
-// from, which would destroy the payload we want to print afterwards.
+// frame cc1101Send() builds is a stack array, so EasyDMA can reach it. rx_buf
+// is null because the two-argument transfer() overload reads back into the same
+// buffer it sent from, overwriting it with whatever MISO carried.
 static void writeFifoBurst(const uint8_t *data, uint8_t len) {
     if (!selectAndWaitReady()) {
         return;
@@ -371,15 +359,14 @@ static void busEnd() {
 // most expensive thing this firmware could get wrong.
 //
 // Every exit path from a transmission runs through here, including the
-// failure ones.
+// failure ones. Silent, so the transmitter's cycle can call it; returns false
+// when IDLE was never reached, and the caller reports it.
 static bool radioSleep() {
     strobe(CC1101_SIDLE);
 
     const uint32_t start = micros();
     while (readStatusReg(CC1101_MARCSTATE) != MARCSTATE_IDLE) {
         if (micros() - start > 5000) {
-            Serial.println("CC1101: WARNING — did not reach IDLE, SPWD may be "
-                           "ignored and the radio left at ~1.7 mA");
             return false;
         }
     }
@@ -388,13 +375,21 @@ static bool radioSleep() {
     return true;
 }
 
+// For the callers that print anyway: boot and the receive window.
+static void radioSleepOrWarn() {
+    if (!radioSleep()) {
+        Serial.println("CC1101: WARNING — did not reach IDLE, SPWD may be "
+                       "ignored and the radio left at ~1.7 mA");
+    }
+}
+
 // --- Public interface ---------------------------------------------------------
 
 bool cc1101Present() {
     return present;
 }
 
-bool cc1101Begin() {
+bool cc1101Begin(uint8_t patable0) {
     present = false;
     busBegin();
 
@@ -433,7 +428,7 @@ bool cc1101Begin() {
     for (uint8_t addr = 0; addr < sizeof(CC1101_CONFIG); addr++) {
         writeReg(addr, CC1101_CONFIG[addr]);
     }
-    writeReg(CC1101_PATABLE, CC1101_PA_POWER);
+    writeReg(CC1101_PATABLE, patable0);
 
     // Read the whole configuration back. This is the real proof the link works
     // in both directions — VERSION alone only shows the chip can talk, not that
@@ -457,33 +452,50 @@ bool cc1101Begin() {
                       CC1101_CONFIG[first_bad], readReg(first_bad));
     }
 
-    radioSleep();
+    radioSleepOrWarn();
     busEnd();
 
     present = true;
     Serial.printf("CC1101: PARTNUM 0x%02X, VERSION 0x%02X, %u config registers verified\n",
                   partnum, version, (unsigned)sizeof(CC1101_CONFIG) - mismatches);
     Serial.printf("CC1101: 433.92 MHz GFSK, 38.4 kBaud, PATABLE[0] 0x%02X, now in SLEEP\n",
-                  CC1101_PA_POWER);
+                  patable0);
     return true;
 }
 
-bool cc1101SendRandomPacket(uint32_t cycle) {
-    if (!present) {
-        Serial.printf("cycle %lu: no radio, skipping transmission\n",
-                      (unsigned long)cycle);
-        return false;
+// Wait for GDO0 to reach level. Returns false if timeout_us passed first.
+static bool waitGdo0(int level, uint32_t timeout_us) {
+    const uint32_t start = micros();
+    while (digitalRead(PIN_CC1101_GDO0) != level) {
+        if (micros() - start > timeout_us) {
+            return false;
+        }
     }
+    return true;
+}
+
+Cc1101SendResult cc1101Send(const uint8_t *payload, uint8_t len) {
+    if (!present) {
+        return CC1101_SEND_NO_RADIO;
+    }
+    if (len == 0 || len > CC1101_MAX_PAYLOAD) {
+        return CC1101_SEND_BAD_LENGTH;
+    }
+
+    // Variable-length mode wants the count as the first FIFO byte. Building the
+    // frame here, on the stack, also keeps the burst in RAM whatever the caller
+    // passed in — see writeFifoBurst().
+    uint8_t frame[1 + CC1101_MAX_PAYLOAD];
+    frame[0] = len;
+    memcpy(&frame[1], payload, len);
 
     busBegin();
 
     // Waking from SLEEP is nothing but CSN low plus the SO handshake. Give it a
     // longer budget than a normal access: this is where the crystal starts.
     if (!selectAndWaitReady(10000)) {
-        Serial.printf("cycle %lu: CC1101 did not wake (SO stayed high)\n",
-                      (unsigned long)cycle);
         busEnd();
-        return false;
+        return CC1101_SEND_NO_WAKE;
     }
     deselect();
 
@@ -491,89 +503,58 @@ bool cc1101SendRandomPacket(uint32_t cycle) {
     // from IDLE.
     strobe(CC1101_SIDLE);
     strobe(CC1101_SFTX);
-
-    // Random length, random contents. random() was seeded from a floating ADC
-    // pin in setup(), so this differs per boot rather than replaying one
-    // sequence. The buffer is on the stack deliberately — see writeFifoBurst().
-    const uint8_t len = (uint8_t)random(PAYLOAD_MIN, PAYLOAD_MAX + 1);
-    uint8_t packet[1 + PAYLOAD_MAX];
-    packet[0] = len;  // variable-length mode: the FIFO wants the count first
-    for (uint8_t i = 0; i < len; i++) {
-        packet[1 + i] = (uint8_t)random(0, 256);
-    }
-    writeFifoBurst(packet, (uint8_t)(len + 1));
-
-    const uint32_t t_strobe = micros();
+    writeFifoBurst(frame, (uint8_t)(len + 1));
     strobe(CC1101_STX);
 
     // GDO0 rises when the sync word has gone out — after the frequency
     // synthesizer calibration MCSM0 asks for and the four preamble bytes — and
-    // falls at the end of the packet. The gap between the two edges is the
-    // payload's air time, which is the number the power budget cares about.
+    // falls at the end of the packet. It is polled rather than slept on:
+    // _spec/hardware-architecture.md §19, "The Cycle in Firmware".
     //
-    // Polling burns CPU for those few milliseconds. That is acceptable in an
-    // experiment and is the one thing a production transmitter should change:
-    // hardware-architecture.md section 19 has the MCU sleeping through the
-    // transmission on this very pin's interrupt.
-    //
-    // Both edges are timestamped with micros(), which on this core advances in
-    // steps of 976.6 us, so the startup and air-time figures printed below carry
-    // about a millisecond of uncertainty and cannot resolve anything shorter
-    // than that. The timeouts are milliseconds wide, so they are unaffected.
-    // _spec/lessons-learned/time-is-counted-in-ticks.md has the details.
+    // The timeouts are counted by micros(), which on this core advances in steps
+    // of 976.6 us (_spec/lessons-learned/time-is-counted-in-ticks.md). They are
+    // milliseconds wide, so that costs them nothing.
     const uint32_t sync_timeout_us = 20000;
     const uint32_t done_timeout_us = 50000;
 
-    uint32_t start = micros();
-    while (digitalRead(PIN_CC1101_GDO0) == LOW) {
-        if (micros() - start > sync_timeout_us) {
-            Serial.printf("cycle %lu: CC1101 never started transmitting "
-                          "(GDO0 stayed low, MARCSTATE 0x%02X)\n",
-                          (unsigned long)cycle, readStatusReg(CC1101_MARCSTATE));
-            strobe(CC1101_SIDLE);
-            strobe(CC1101_SFTX);
-            radioSleep();
-            busEnd();
-            return false;
-        }
+    Cc1101SendResult result = CC1101_SEND_OK;
+    if (!waitGdo0(HIGH, sync_timeout_us)) {
+        result = CC1101_SEND_NO_SYNC;
+    } else if (!waitGdo0(LOW, done_timeout_us)) {
+        result = CC1101_SEND_NO_END;
+    } else if (readStatusReg(CC1101_MARCSTATE) != MARCSTATE_IDLE) {
+        // MCSM1 parks the chip in IDLE after the packet. Anything else means the
+        // FIFO underflowed or the strobe was lost.
+        result = CC1101_SEND_NOT_IDLE;
     }
-    const uint32_t t_sync = micros();
 
-    start = micros();
-    while (digitalRead(PIN_CC1101_GDO0) == HIGH) {
-        if (micros() - start > done_timeout_us) {
-            Serial.printf("cycle %lu: CC1101 transmission did not finish "
-                          "(GDO0 stuck high, MARCSTATE 0x%02X)\n",
-                          (unsigned long)cycle, readStatusReg(CC1101_MARCSTATE));
-            strobe(CC1101_SIDLE);
-            strobe(CC1101_SFTX);
-            radioSleep();
-            busEnd();
-            return false;
-        }
+    // A packet that never started or never finished is still in the FIFO.
+    if (result == CC1101_SEND_NO_SYNC || result == CC1101_SEND_NO_END) {
+        strobe(CC1101_SIDLE);
+        strobe(CC1101_SFTX);
     }
-    const uint32_t t_done = micros();
 
-    // MCSM1 parks the chip in IDLE after the packet. Anything else means the
-    // FIFO underflowed or the strobe was lost, and is worth seeing.
-    const uint8_t marcstate = readStatusReg(CC1101_MARCSTATE);
-
-    radioSleep();
+    // A radio left out of SLEEP costs more than any lost packet, so saying so
+    // outranks how the send went.
+    if (!radioSleep()) {
+        result = CC1101_SEND_NOT_ASLEEP;
+    }
     busEnd();
+    return result;
+}
 
-    Serial.printf("cycle %lu: CC1101 sent %u B, startup %lu us, air %lu us, "
-                  "MARCSTATE 0x%02X%s, radio in SLEEP:",
-                  (unsigned long)cycle, len,
-                  (unsigned long)(t_sync - t_strobe),
-                  (unsigned long)(t_done - t_sync),
-                  marcstate,
-                  marcstate == MARCSTATE_IDLE ? "" : " (expected 0x01 IDLE)");
-    for (uint8_t i = 0; i < len; i++) {
-        Serial.printf(" %02X", packet[1 + i]);
+const char *cc1101SendResultText(Cc1101SendResult result) {
+    switch (result) {
+        case CC1101_SEND_OK:         return "sent, radio in SLEEP";
+        case CC1101_SEND_NO_RADIO:   return "no radio, nothing sent";
+        case CC1101_SEND_BAD_LENGTH: return "payload length out of range, nothing sent";
+        case CC1101_SEND_NO_WAKE:    return "radio did not wake (SO stayed high)";
+        case CC1101_SEND_NO_SYNC:    return "radio never started transmitting (GDO0 stayed low)";
+        case CC1101_SEND_NO_END:     return "transmission did not finish (GDO0 stuck high)";
+        case CC1101_SEND_NOT_IDLE:   return "packet ended outside IDLE (FIFO underflow or lost strobe)";
+        case CC1101_SEND_NOT_ASLEEP: return "IDLE never reached afterwards: radio may be left at ~1.7 mA";
     }
-    Serial.println();
-
-    return marcstate == MARCSTATE_IDLE;
+    return "unknown result";
 }
 
 bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
@@ -688,7 +669,7 @@ bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
     // overflow — the one state that persists until the FIFO is flushed.
     strobe(CC1101_SIDLE);
     strobe(CC1101_SFRX);
-    radioSleep();
+    radioSleepOrWarn();
     busEnd();
 
     Serial.printf("cycle %lu: CC1101 listened %lu ms, ",
@@ -725,5 +706,5 @@ bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
 // blaming the firmware; see
 // _spec/lessons-learned/breakout-boards-are-not-their-chips.md.
 //
-// As everywhere else in this experiment, the measurement only means anything on
-// battery with USB unplugged.
+// As with every idle figure, the measurement only means anything on battery
+// with USB unplugged.

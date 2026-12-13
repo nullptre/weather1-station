@@ -49,7 +49,7 @@ D2    P0.28      free — CC1101 GDO2              input, interrupt
 D3    P0.29      sensor rail switch              output, active LOW
 D4    P0.04      I²C SDA  -- sensor bus          bidirectional
 D5    P0.05      I²C SCL  -- sensor bus          output
-D6    P1.11      CC1101 GDO0  (packet sent/rcvd) input, interrupt
+D6    P1.11      CC1101 GDO0  (packet sent/rcvd) input, polled
 D7    P1.12      CC1101 CSN                      output, active LOW
 D8    P1.13      SCK   -- CC1101 only            output
 D9    P1.14      MISO  -- CC1101 only            input
@@ -91,7 +91,7 @@ reasoning behind each follows in its own section below.
 | D9 | MISO — also labelled SO or GDO1 | | green |
 | D10 | MOSI — also labelled SI | | purple |
 | D7 | CSN | plus a 100 kΩ pull-up to 3.3 V — see *Gotchas* | orange |
-| D6 | GDO0 | packet sent, so the MCU sleeps through TX. A transmitter never receives ([`arrival-tracking.md`](arrival-tracking.md)), so the pin has only this one meaning | brown |
+| D6 | GDO0 | packet sent; the MCU polls it through the few milliseconds of a transmission (`hardware-architecture.md` §19). A transmitter never receives ([`arrival-tracking.md`](arrival-tracking.md)), so the pin has only this one meaning | brown |
 | D2 | GDO2 | only if fitted — see *Open Items* | yellow |
 | — | ANT | 433 MHz antenna |
 

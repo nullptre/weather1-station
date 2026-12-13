@@ -9,6 +9,13 @@ skillsScope: project
 #   context: |
 #     Designs and tasks must cover Windows, macOS, and Linux
 #     Write all artifacts in Spanish
+context: |
+  The design reasoning lives in _spec/ (the reasoning docs and _spec/lessons-learned/).
+  Specs, design.md and code comments point there for the why, by path and heading, and
+  never into openspec/changes/, which moves on archive. A requirement whose reason is not
+  self-evident carries a `Reasoning:` line. A change writes its lasting reasoning into
+  _spec/ as part of the change; design.md keeps only what concerns the change itself.
+  Full rule: .claude/rules/trace-to-the-reasoning.md
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

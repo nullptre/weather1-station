@@ -571,13 +571,6 @@ bool epaperShowLines(const char *const *lines, uint8_t count, bool inverted) {
     return refresh(lines, count, inverted);
 }
 
-bool epaperShowBlank(bool black) {
-    // No lines at all: refresh() clears the frame, draws nothing over it and
-    // leaves out the heading rule, then turns the empty field over if a black
-    // screen was asked for.
-    return refresh(nullptr, 0, black);
-}
-
 // What a refresh costs, and why the interval is a power decision as much as a
 // safety one: ~8 mA for the couple of seconds the panel is driven, about
 // 6.7 uAh per full refresh. At one refresh every 180 s that averages ~134 uA —

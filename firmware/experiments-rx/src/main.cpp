@@ -15,9 +15,8 @@
 // up to 25 s and closes on the first packet, a line of diagnostics over USB,
 // then 10 s asleep. Every sixth cycle or so the e-paper panel is refreshed as
 // well, which is as often as its 180 s minimum interval allows. The panel
-// works through four scenes, two carrying the same numbers and two
-// deliberately empty; updateDisplay() has the sequence and what each scene is
-// for.
+// alternates between two scenes, the same numbers on white and on black;
+// updateDisplay() has the sequence and what it is for.
 //
 // What each part of a cycle is here to prove:
 //
@@ -32,9 +31,9 @@
 //
 //   The panel is an SSD1683 and the hand-written driver speaks its language.
 //   The failure mode this is looking for is silent: a wrong controller
-//   sequence leaves the panel blank and reports no error at all. Two of the
-//   four scenes are blank on purpose, so an empty white screen proves nothing
-//   by itself — the all-black scene is the one a broken sequence cannot fake.
+//   sequence leaves the panel blank and reports no error at all, so a white
+//   screen proves little by itself. The inverted scene is mostly black, and
+//   that is the one a broken sequence cannot fake.
 //
 //   The flash chip and the two Sense chips stay out of the way, so the sleeping
 //   board's idle current can be measured with everything attached.
@@ -289,19 +288,13 @@ static const char *const *composeScene(uint32_t cycle) {
     return lines;
 }
 
-// Four scenes, one per refresh, in phase order: the readings on white, an empty
-// white screen, the readings on black, an empty black screen. A full loop is
-// four refreshes, twelve minutes at this cadence, and the readings are on the
-// glass for half of it.
+// Two scenes, one per refresh, alternating: the readings on white, then the
+// same readings on black.
 //
-// The two scenes carrying text are what tells a redraw apart from a stall.
-// Nothing else on the panel does: the numbers move slowly, so a screen left
-// over from twenty minutes ago still reads as a plausible one, while a
-// background that turned over cannot be misread from across the room.
-//
-// The two empty scenes are what tells a complete redraw from a partial one. A
-// screen full of text hides the residue of the screen before it; a field of
-// plain white or plain black shows any ghost of the text that was there.
+// The alternation is what tells a redraw apart from a stall. Nothing else on
+// the panel does: the numbers move slowly, so a screen left over from twenty
+// minutes ago still reads as a plausible one, while a background that turned
+// over cannot be misread from across the room.
 static void updateDisplay(uint32_t cycle) {
     // The display driver enforces the refresh interval itself and would simply
     // decline; asking first only avoids composing a scene fifteen cycles out of
@@ -310,18 +303,12 @@ static void updateDisplay(uint32_t cycle) {
         return;
     }
 
-    // The phase advances only when the panel actually took the image, so a
-    // declined or failed refresh does not cost the sequence a step and leave
-    // two consecutive refreshes looking alike.
-    static uint8_t phase = 0;
-    const bool black = phase >= 2;         // phases 2 and 3 run inverted
-    const bool blank = (phase % 2) != 0;   // phases 1 and 3 carry no text
-
-    const bool shown = blank ? epaperShowBlank(black)
-                             : epaperShowLines(composeScene(cycle),
-                                               SCENE_LINES, black);
-    if (shown) {
-        phase = (phase + 1) % 4;
+    // The scene flips only when the panel actually took the image, so a
+    // declined or failed refresh does not leave two consecutive refreshes
+    // looking alike.
+    static bool inverted = false;
+    if (epaperShowLines(composeScene(cycle), SCENE_LINES, inverted)) {
+        inverted = !inverted;
     }
 }
 

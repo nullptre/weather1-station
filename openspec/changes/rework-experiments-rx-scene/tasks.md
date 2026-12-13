@@ -7,7 +7,7 @@ the three builds passing, so each one can be its own commit.
 
 ## 1. Two scenes instead of four
 
-- [ ] 1.1 In `firmware/experiments-rx/src/main.cpp`, make `updateDisplay()` alternate the
+- [x] 1.1 In `firmware/experiments-rx/src/main.cpp`, make `updateDisplay()` alternate the
   text scene between white and black, flipping only when the refresh succeeded. Delete
   `epaperShowBlank()` from `firmware/shared/epaper.h` and `epaper.cpp`. Rewrite the
   comments that describe the empty scenes, as design.md says:

@@ -25,6 +25,11 @@
 // its packets leave the pack voltage out (_spec/hardware-architecture.md §20).
 static const uint16_t PACK_ABSENT_BELOW_MV = 1000;
 
+// Below this the boot indication flashes red rather than blue. A chosen figure,
+// not a limit of the circuit (_spec/hardware-architecture.md §19, "The Cycle in
+// Firmware").
+static const uint16_t PACK_LOW_BELOW_MV = 3200;
+
 // Print the pack voltage once, as part of the boot summary.
 void packBegin();
 

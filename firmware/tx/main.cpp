@@ -31,13 +31,54 @@ static_assert(CONVERT_RESETREAS_LOCKUP == POWER_RESETREAS_LOCKUP_Msk,
 // not lost.
 static const uint32_t SERIAL_WAIT_MS = 5000;
 
+// The boot indication's timings. Why the LED lights only at boot:
+// _spec/hardware-architecture.md §19, "The Cycle in Firmware".
+static const uint32_t BOOT_GREEN_MS  = 300;
+static const uint32_t BOOT_PAUSE_MS  = 500;
+static const uint32_t BOOT_BLUE_MS   = 300;
+static const uint32_t BOOT_RED_MS    = 150;  // each flash and the gap after it
+static const uint8_t  BOOT_RED_COUNT = 6;
+
+// Active LOW. digitalWrite() rather than analogWrite(), which would leave the
+// PWM peripheral running
+// (_spec/lessons-learned/power-budget-and-onboard-telemetry.md §2).
+static void ledFlash(uint32_t pin, uint32_t ms) {
+    digitalWrite(pin, LOW);
+    delay(ms);
+    digitalWrite(pin, HIGH);
+}
+
+// Green once every part is up, then the pack's verdict: blue, or six short red
+// flashes. The pack is read here rather than taken from packBegin(), so the
+// divider has had the green flash and the pause to settle on a freshly
+// connected pack (_spec/transmitter-wiring.md, "Pack Voltage Sense").
+static void bootIndication() {
+    ledFlash(LED_GREEN, BOOT_GREEN_MS);
+    delay(BOOT_PAUSE_MS);
+
+    const uint16_t pack_mv = packReadMillivolts();
+    const bool     low     = pack_mv < PACK_LOW_BELOW_MV;
+    Serial.printf("Boot indication: pack %u mV, %s\n", pack_mv,
+                  low ? "low -> red" : "good -> blue");
+
+    if (!low) {
+        ledFlash(LED_BLUE, BOOT_BLUE_MS);
+        return;
+    }
+    for (uint8_t i = 0; i < BOOT_RED_COUNT; i++) {
+        ledFlash(LED_RED, BOOT_RED_MS);
+        delay(BOOT_RED_MS);
+    }
+}
+
 void setup() {
     // The IMU and microphone rails float until this runs (sense.h), so it goes
     // first.
     senseChipsPowerOff();
 
-    // The LED stays dark. Its three channels are active LOW, and initVariant()
-    // has already made them outputs.
+    // The LED stays dark until the boot indication at the end of setup(). Its
+    // three channels are active LOW, and initVariant() has already made them
+    // outputs.
     digitalWrite(LED_RED, HIGH);
     digitalWrite(LED_GREEN, HIGH);
     digitalWrite(LED_BLUE, HIGH);
@@ -63,6 +104,7 @@ void setup() {
 
     const uint8_t reset_reason = convertResetReason(readResetReason());
     cycleBegin(reset_reason);
+    bootIndication();
     Serial.printf("Unit %u, every %lu s, reset reason %u in its packets, sent %lu "
                   "ticks after each deadline; watchdog started, first packet now\n",
                   UNIT_CONFIG.unit_id, (unsigned long)UNIT_CONFIG.interval_s,

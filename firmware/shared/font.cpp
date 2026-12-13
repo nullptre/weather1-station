@@ -1772,7 +1772,7 @@ const uint8_t FONT_DEJAVU_9X16[FONT_GLYPHS * FONT_ROW_BYTES * FONT_HEIGHT] =
 };
 
 // The characters the table carries, in table order: ' ' through '~', then
-// the degree sign.
+// the degree sign at FONT_DEGREE_SIGN's code.
 static const char FONT_CHARS[] =
     " !\"#$%&'()*+,-./0123456789:;<=>?"
     "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"

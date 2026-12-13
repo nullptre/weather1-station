@@ -34,7 +34,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 2. The reading font
 
-- [ ] 2.1 In a throwaway virtual environment under the job's tmp directory, install Pillow.
+- [x] 2.1 In a throwaway virtual environment under the job's tmp directory, install Pillow.
   Take DejaVu Sans Mono from a matplotlib install. Then:
   - Run `font_digits.cpp`'s recipe at em 40 and confirm it regenerates `FONT_DEJAVU_24X34`
     byte for byte.

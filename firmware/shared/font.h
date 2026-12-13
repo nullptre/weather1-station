@@ -4,11 +4,10 @@
 
 // --- The fonts the e-paper driver draws with ----------------------------------
 //
-// Three monospaced bitmap fonts, all DejaVu Sans Mono: a 9 x 16 text font,
-// printable ASCII and the degree sign (font.cpp); a 24 x 34 digit font, '-'
-// through '9' (font_digits.cpp); and a 30 x 38 reading font, the characters of
-// a temperature and a humidity with their units, for the readings drawn large
-// (font_reading.cpp).
+// Two monospaced bitmap fonts, both DejaVu Sans Mono: a 9 x 16 text font,
+// printable ASCII and the degree sign (font.cpp), and a 30 x 38 reading font,
+// the characters of a temperature and a humidity with their units, for the
+// readings drawn large (font_reading.cpp).
 //
 // The panel is one bit per pixel, so there is no anti-aliasing to soften an
 // edge and no sub-pixel positioning: the only thing that makes text on it look
@@ -23,12 +22,6 @@
 // typeface stops being worth drawing — below it the counters inside a, e and o
 // close up and the digits stop being distinguishable at a glance.
 //
-// The large digits are the typeface rasterised again at em 40, not the text
-// font magnified, for the same reason: drawn at 2x or 3x, a text glyph keeps
-// its 144 pixels of shape as 2 px bars and staircase diagonals. Em 40 is the
-// largest size at which both readings at their widest, -40.00 °C and
-// 100.00 %RH, fit side by side between the panel's margins.
-//
 // The reading font is the typeface rasterised again at em 50, not the text
 // font magnified, for the same reason: drawn at 2x or 3x, a text glyph keeps
 // its 144 pixels of shape as 2 px bars and staircase diagonals. It carries the
@@ -42,17 +35,16 @@
 // with the point in a full cell, the two readings would need 398 px, 20 more
 // than the row has. The point's ink is 6 px wide, so it advances
 // READING_POINT_ADVANCE, its ink and 3 px either side, rather than the 30 px
-// cell. Its bitmap still fills the
-// cell, so every glyph in the table is the same size; the columns past the
-// advance are blank, and drawing only ever sets black pixels, so they never
-// erase the glyph that follows.
+// cell. Its bitmap still fills the cell, so every glyph in the table is the
+// same size; the columns past the advance are blank, and drawing only ever
+// sets black pixels, so they never erase the glyph that follows.
 //
 // Storage: each glyph is its cell's rows in order, each row (width + 7) / 8
 // bytes with the leftmost pixel in bit 7 of the first byte, and the glyphs run
 // in the order of the font's character list. That is 32 bytes per glyph and
-// 3072 for the text font, 102 per glyph and 1326 for the digits, 152 per glyph
-// and 2280 for the reading font. Read with the CPU, never bursted over SPI, so
-// it is fine for them to live in flash.
+// 3072 for the text font, 152 per glyph and 2280 for the reading font. Read
+// with the CPU, never bursted over SPI, so it is fine for them to live in
+// flash.
 //
 // Each table's declared size is built from its own constants, which its
 // descriptor carries too, so the driver never reads past the end of it: a
@@ -85,16 +77,6 @@ static const uint8_t FONT_GLYPHS    = 96;
 
 extern const uint8_t FONT_DEJAVU_9X16[FONT_GLYPHS * FONT_ROW_BYTES * FONT_HEIGHT];
 extern const Font    FONT_TEXT;
-
-// The digit font: 24 x 34, '-' through '9'.
-static const uint8_t DIGITS_WIDTH     = 24;
-static const uint8_t DIGITS_HEIGHT    = 34;
-static const uint8_t DIGITS_ROW_BYTES = 3;
-static const uint8_t DIGITS_BASELINE  = 30;
-static const uint8_t DIGITS_GLYPHS    = 13;
-
-extern const uint8_t FONT_DEJAVU_24X34[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT];
-extern const Font    FONT_DIGITS;
 
 // The reading font: 30 x 38, '%', '-', '.', '0' through '9', 'C' and the
 // degree sign.

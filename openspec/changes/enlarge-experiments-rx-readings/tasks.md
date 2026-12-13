@@ -67,7 +67,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 3. The scene
 
-- [ ] 3.1 In `firmware/experiments-rx/src/main.cpp`, draw design.md's layout. Remove:
+- [x] 3.1 In `firmware/experiments-rx/src/main.cpp`, draw design.md's layout. Remove:
   - the hex line, `stats.reading_bytes` and its `memcpy`
 
   Add:
@@ -95,7 +95,7 @@ commit holds these planning artifacts, as the earlier changes' did.
   - `grep -rn -i -e FONT_DIGITS -e 'DIGITS_' -e font_digits -e 24X34 -e reading_bytes -e 'digit row' -e 'digit font' firmware`
     finds nothing.
   - Compile the tenths formatter on the Mac in a throwaway harness under the job's tmp
-    directory, not in the repo. It reads 2482 → `24.8`, 2485 → `24.9`, 2449 → `24.4`,
+    directory, not in the repo. It reads 2482 → `24.8`, 2485 → `24.9`, 2449 → `24.5`,
     -2455 → `-24.6`, -4 → `0.0`, -5 → `-0.1`, 0 → `0.0`, -4500 → `-45.0`, 13000 → `130.0`,
     -600 → `-6.0` and 11900 → `119.0`.
   - From the constants:

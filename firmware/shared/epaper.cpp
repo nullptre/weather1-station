@@ -418,7 +418,8 @@ void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
 // capital letter sets turns a 'y' into something very close to a 'v'.
 //
 // Returns the character's advance. A character the font does not carry draws
-// nothing and advances one cell: that is how a space works in the digit font.
+// nothing and advances one cell: that is how a space works in the reading
+// font.
 static uint8_t drawChar(uint16_t x, uint16_t y, char c, const Font &font) {
     const char *found = strchr(font.chars, c);
     if (found == nullptr) {

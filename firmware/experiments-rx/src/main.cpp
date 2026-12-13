@@ -5,7 +5,7 @@
 #include "telemetry.h"  // on-board voltage / temperature / reset-reason readings
 #include "cc1101.h"     // 433 MHz radio: one receive window per cycle, then SLEEP
 #include "epaper.h"     // Waveshare 4.2-inch panel: the receiver's whole UI
-#include "font.h"       // the text and digit fonts the scene is drawn in
+#include "font.h"       // the text and reading fonts the scene is drawn in
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
 #include "sense.h"      // Sense-only IMU + microphone, held off at their rails
 #include "interval.h"   // the transmitters' interval, which the window is sized to
@@ -95,15 +95,14 @@ static struct {
     int16_t  noise_dbm;
 
     // The last reading: the last packet that passed the CRC check and decoded.
-    // Its radio figures and bytes are kept with it, so every line the panel
-    // shows about it describes the same packet.
+    // Its radio figures are kept with it, so every line the panel shows about
+    // it describes the same packet.
     bool     have_reading;
     Packet   reading;
-    uint32_t reading_cycle;                  // cycle it arrived in
-    uint8_t  reading_len;                    // payload bytes
+    uint32_t reading_cycle;  // cycle it arrived in
+    uint8_t  reading_len;    // payload bytes
     int16_t  reading_rssi;
     uint8_t  reading_lqi;
-    uint8_t  reading_bytes[PACKET_MAX_LEN];  // the first PACKET_MAX_LEN of them
 } stats;
 
 // Hundredths as a decimal, sign included: -5 reads -0.05, as the transmitter's
@@ -112,6 +111,16 @@ static void formatHundredths(char *buf, size_t cap, int16_t value) {
     const int32_t magnitude = value < 0 ? -(int32_t)value : value;
     snprintf(buf, cap, "%s%ld.%02ld", value < 0 ? "-" : "",
              (long)(magnitude / 100), (long)(magnitude % 100));
+}
+
+// Hundredths rounded to tenths, half away from zero, for the panel: 2485 reads
+// 24.9 and -5 reads -0.1. The sign goes only on a value that is not zero once
+// rounded, so -4 reads 0.0.
+static void formatTenths(char *buf, size_t cap, int16_t value) {
+    const int32_t magnitude = value < 0 ? -(int32_t)value : value;
+    const int32_t tenths    = (magnitude + 5) / 10;
+    snprintf(buf, cap, "%s%ld.%ld", value < 0 && tenths != 0 ? "-" : "",
+             (long)(tenths / 10), (long)(tenths % 10));
 }
 
 // Names for the codes packet.h defines, which stays their only definition.
@@ -128,7 +137,7 @@ static const char *resetName(uint8_t reason) {
 }
 
 // The transmitter sets the two SHT45 bits together. A packet missing either
-// reads "no SHT45" in the log and --.-- on the panel, so a value the mask
+// reads "no SHT45" in the log and --.- on the panel, so a value the mask
 // leaves out is never shown.
 static const uint8_t SHT45_VALUES = PACKET_HAS_TEMPERATURE | PACKET_HAS_HUMIDITY;
 
@@ -189,7 +198,6 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
     stats.reading_len   = rx.length;
     stats.reading_rssi  = rx.rssi_dbm;
     stats.reading_lqi   = rx.lqi;
-    memcpy(stats.reading_bytes, rx.payload, sizeof(stats.reading_bytes));
     printReading(cycle, packet);
 }
 
@@ -197,14 +205,14 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
 //
 // The transmitter's last reading on top, where the eye lands first, with its
 // temperature and humidity drawn large; the receiver's own diagnostics below a
-// rule. Every line but the digit row is in the text font, 42 columns across,
+// rule. Every line but the reading row is in the text font, 42 columns across,
 // and composed to fit rather than trimmed to fit. The width is spent on
 // separating the fields inside a line rather than on longer text: a reading is
 // easier to find by its own column than by reading along the row.
 //
-// Characters advance by exactly the cell width, because the cell was cut to the
-// ink: a handful of glyphs (# % W Y w and the underscore) reach one edge or the
-// other, so this is as close as they go without clipping.
+// Text characters advance by exactly the cell width, because the cell was cut
+// to the ink: a handful of glyphs (# % W Y w and the underscore) reach one edge
+// or the other, so this is as close as they go without clipping.
 //
 // The rows get leading instead, because they can afford it. The cell is 16 rows
 // only so that the underscore and the bar have somewhere to sit; the letters
@@ -215,22 +223,29 @@ static void recordWindow(uint32_t cycle, const Cc1101Rx &rx) {
 static const uint16_t MARGIN_X = 11;
 static const uint16_t LEADING  = 6;  // under each line's 16 px cell
 
-// The top edge of each part of the scene. The digit row's ink has 13 px of
-// clear space above it and 11 px below, and the rule 13 px above and 10 px
-// below; the last line's cell ends at y = 280.
+// The top edge of each part of the scene. The reading row's cell is all ink
+// height and has 20 px of clear space above it and 18 px below, and the rule
+// 13 px above and 10 px below; the last line's cell ends at y = 280.
 static const uint16_t TX_HEADING_Y = 6;
-static const uint16_t DIGITS_Y     = 34;
-static const uint16_t TX_LINES_Y   = 74;
+static const uint16_t READING_Y    = 41;
+static const uint16_t TX_LINES_Y   = 96;
 static const uint16_t RULE_Y       = 143;
 static const uint16_t RX_LINES_Y   = 154;
 
-// The digit row. Each value is right-aligned in a six-cell field, so the
-// decimal point holds still as the value changes, and its unit follows 4 px
-// later. At their widest the temperature runs x = 11..177 and the humidity
-// x = 210..385.
-static const uint8_t  VALUE_CELLS = 6;
-static const uint16_t HUMIDITY_X  = 210;
+// The reading row. Each value is right-aligned in a five-character field, and
+// every value has one decimal, so the point is always the second character
+// from the right and holds still as the value changes. A space is not in the
+// font and advances a digit's width, so the field is four digit cells and the
+// point's advance. Each unit follows its field 4 px later, in the same font on
+// the same baseline. The temperature starts at the left margin and at its
+// widest ends at x = 207; the humidity is placed so that its unit ends at the
+// right margin.
+static const uint8_t  VALUE_CHARS = 5;
+static const uint16_t VALUE_WIDTH =
+    (VALUE_CHARS - 1) * READING_WIDTH + READING_POINT_ADVANCE;
 static const uint16_t UNIT_GAP    = 4;
+static const uint16_t HUMIDITY_X  =
+    EPAPER_WIDTH - MARGIN_X - READING_WIDTH - UNIT_GAP - VALUE_WIDTH;
 
 // One line of text at the left margin, formatted into its 42 columns.
 static void drawTextLine(uint16_t y, const char *format, ...)
@@ -245,15 +260,12 @@ static void drawTextLine(uint16_t y, const char *format, ...) {
     epaperDrawText(MARGIN_X, y, line, FONT_TEXT);
 }
 
-// A value in the digit font, then its unit in the text font on the digits'
-// baseline.
+// A value right-aligned in its field, then its unit.
 static void drawReading(uint16_t x, const char *value, const char *unit) {
     char field[8];
-    snprintf(field, sizeof(field), "%*s", VALUE_CELLS, value);
-    const uint16_t end = epaperDrawText(x, DIGITS_Y, field, FONT_DIGITS);
-    epaperDrawText(end + UNIT_GAP,
-                   DIGITS_Y + FONT_DIGITS.baseline - FONT_TEXT.baseline,
-                   unit, FONT_TEXT);
+    snprintf(field, sizeof(field), "%*s", VALUE_CHARS, value);
+    const uint16_t end = epaperDrawText(x, READING_Y, field, FONT_READING);
+    epaperDrawText(end + UNIT_GAP, READING_Y, unit, FONT_READING);
 }
 
 static void drawScene(uint32_t cycle) {
@@ -262,18 +274,18 @@ static void drawScene(uint32_t cycle) {
 
     epaperClear();
 
-    // The transmitter's last reading. Both values read --.-- until a packet
+    // The transmitter's last reading. Both values read --.- until a packet
     // carries them.
-    char t[8] = "--.--";
-    char h[8] = "--.--";
+    char t[8] = "--.-";
+    char h[8] = "--.-";
     uint16_t y = TX_LINES_Y;
     if (stats.have_reading) {
         const Packet &r = stats.reading;
         drawTextLine(TX_HEADING_Y, "TX unit %-4u packet %-6lu reset %s",
                      r.unit_id, (unsigned long)r.sequence, resetName(r.reset_reason));
         if (hasSht45(r)) {
-            formatHundredths(t, sizeof(t), r.temperature);
-            formatHundredths(h, sizeof(h), r.humidity);
+            formatTenths(t, sizeof(t), r.temperature);
+            formatTenths(h, sizeof(h), r.humidity);
         }
 
         // Column 21 keeps the cycle number on the line at six digits.
@@ -289,39 +301,17 @@ static void drawScene(uint32_t cycle) {
 
         drawTextLine(y, " %u B    RSSI %d dBm    LQI %u",
                      stats.reading_len, stats.reading_rssi, stats.reading_lqi);
-        y += pitch;
-
-        // The whole packet: PACKET_MAX_LEN bytes at three characters each is
-        // exactly the panel's width.
-        char hex[43];
-        char *cursor = hex;
-        size_t left  = sizeof(hex);
-        hex[0] = '\0';
-        const uint8_t shown = stats.reading_len < PACKET_MAX_LEN
-                                  ? stats.reading_len
-                                  : (uint8_t)PACKET_MAX_LEN;
-        for (uint8_t i = 0; i < shown; i++) {
-            const int written = snprintf(cursor, left, " %02X", stats.reading_bytes[i]);
-            if (written < 0 || (size_t)written >= left) {
-                break;  // snprintf reports what it wanted, not what it wrote
-            }
-            cursor += written;
-            left   -= written;
-        }
-        drawTextLine(y, "%s", hex);
     } else {
         drawTextLine(TX_HEADING_Y, "TX no reading yet");
         drawTextLine(y, "listening up to %lu s or until a packet,",
                      (unsigned long)(RX_WINDOW_MS / 1000));
         y += pitch;
-        drawTextLine(y, "then asleep %lu s; a transmitter sending",
-                     (unsigned long)(SLEEP_MS / 1000));
-        y += pitch;
-        drawTextLine(y, "every %lu s is heard every time once found",
+        drawTextLine(y, "asleep %lu s; heard every %lu s once found",
+                     (unsigned long)(SLEEP_MS / 1000),
                      (unsigned long)CYCLE_INTERVAL_S);
     }
     drawReading(MARGIN_X, t, DEGREES_C);
-    drawReading(HUMIDITY_X, h, "%RH");
+    drawReading(HUMIDITY_X, h, "%");
 
     epaperFillRect(MARGIN_X, RULE_Y, EPAPER_WIDTH - 2 * MARGIN_X, 2);
 

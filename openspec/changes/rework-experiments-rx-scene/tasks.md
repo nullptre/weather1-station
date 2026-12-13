@@ -20,7 +20,7 @@ the three builds passing, so each one can be its own commit.
   - `pio run -e experiments-rx` and `pio run -e tx` build, and `pio test -e native` passes.
   - `grep -rn -i -e "epaperShowBlank" -e "four scenes" -e "empty scene" -e "blank" firmware/experiments-rx firmware/shared/epaper.*`
     finds nothing that describes the removed scenes.
-- [ ] 1.2 Ask the user what the empty white and black scenes showed while they ran: any
+- [x] 1.2 Ask the user what the empty white and black scenes showed while they ran: any
   ghost of the text before them, or none. If they have an observation, add it as one line
   to `_spec/lessons-learned/experiments-rx-link-1213-bench.md`, which logs a run with those
   scenes in it. Verify the line is there, or that the user had nothing to record.

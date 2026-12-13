@@ -197,15 +197,22 @@ retriggers acquisition forever. At a 20-minute search once per hour the
 receiver averages 5.3 mA and the AA pack is flat in **20 days**. Backoff
 must escalate to something like once per 24 h and stay there.
 
-**Make the search short by making a rebooted transmitter loud.** After
-reset — which in practice means a battery change — a transmitter sends
-at a short cadence for the first few minutes before settling into its
-normal interval. A searching receiver then finds it in ~15 s instead of
-300 s: **0.07 mAh instead of 1.33**. The burst costs the transmitter
-nothing it will ever notice, and it is the one concession the
-transmitter makes to the receiver's budget. The receiver must not build
-a rate model from burst-cadence arrivals; the sequence number (§20)
-resets at boot and marks them.
+**Wait out one full interval.** Every live unit speaks once within the
+slowest unit's interval, whatever its phase, so listening that long —
+301 s today, 302 s once the indoor unit exists, plus a guard — hears all
+of them. That is the 5-minute row above: 1.33 mAh per search.
+
+**A rebooted transmitter does not announce itself.** A burst of fast
+packets after boot looks like a way to shorten the search, and is not
+one. A burst packet proves the unit is alive but not when its steady
+packets will land, so once the burst ends the receiver is back to
+waiting out a full interval — unless the steady phase is made derivable
+from the burst, which is new protocol at both ends. The two would rarely
+meet anyway: a transmitter reboots because its cells were changed, and
+its burst would be over long before the receiver stopped extrapolating
+the old model (below); a receiver that reboots finds every transmitter
+already on its steady interval. The most a burst could save is 1.33 mAh,
+once per battery change.
 
 **A model degrades gracefully, which is what keeps acquisition rare.** A
 unit that goes quiet is not immediately unknown — the receiver can
@@ -285,8 +292,10 @@ transmitters and to nothing else.
     unless their nominal intervals differ. Staggering the intervals is
     what makes a collision a crossing rather than a state.
 -   **Transmitter reboot.** A free-running clock restarts at an
-    arbitrary phase, so the receiver's model is void and the unit must
-    be re-found. The boot burst is what keeps that cheap.
+    arbitrary phase, so the receiver's prediction is void and the unit
+    must be re-found by a full-interval search. Its period has not
+    changed — same crystal, same nominal interval — so the first arrival
+    restores tracking.
 -   **Receiver reboot.** Elapsed time is not recoverable across a power
     cycle, so a stored phase is stale even though the stored *period* is
     still good. The receiver re-acquires; knowing each unit's period
@@ -316,14 +325,10 @@ transmitters and to nothing else.
 -   **Silence threshold.** How many missed cycles before extrapolation
     gives way to a full search. Larger delays recovery; smaller invites
     acquisition storms on ordinary RF flakiness.
--   **Boot-burst cadence and duration**, and how the receiver
-    distinguishes burst packets from steady ones — the sequence number
-    is the obvious marker but the rule is not written.
 -   **Wake-on-Radio for acquisition**, which is now where the receiver's
     remaining radio cost lives.
 -   **Duty cycle.** The transmitters are ~0.0013 % duty at 4 ms per
-    300 s, and the boot burst is brief and rare, but the 433 MHz rules
-    are still unchecked (§20).
+    300 s, but the 433 MHz rules are still unchecked (§20).
 
 ## Where the Reasoning Lives
 

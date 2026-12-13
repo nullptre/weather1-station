@@ -100,7 +100,7 @@ the three builds passing, so each one can be its own commit.
 
 ## 4. Bench verification
 
-- [ ] 4.1 Bench, transmitter running on its 30 s interval, receiver on USB: upload
+- [x] 4.1 Bench, transmitter running on its 30 s interval, receiver on USB: upload
   `experiments-rx` and let it run through at least four refreshes, about 12 minutes. Paste
   the serial output around each refresh, and photograph one white and one black scene.
   Verify:

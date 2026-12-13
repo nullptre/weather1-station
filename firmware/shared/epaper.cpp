@@ -75,6 +75,10 @@ static uint8_t frame[ROW_BYTES * EPAPER_HEIGHT];
 // why it is enforced here and not left to a caller.
 static const uint32_t MIN_REFRESH_MS = 180000;
 
+// The interval the driver actually enforces between refreshes. Never below
+// MIN_REFRESH_MS.
+static const uint32_t CONFIGURED_REFRESH_MS = 180000;
+
 static bool     present         = false;
 static uint32_t last_refresh_ms = 0;
 
@@ -451,7 +455,7 @@ uint32_t epaperMsUntilRefreshAllowed() {
     // time, so a refresh during the first 180 s of a run could otherwise land
     // seconds after the one before the reset.
     const uint32_t since = millis() - last_refresh_ms;
-    return since >= MIN_REFRESH_MS ? 0 : MIN_REFRESH_MS - since;
+    return since >= CONFIGURED_REFRESH_MS ? 0 : CONFIGURED_REFRESH_MS - since;
 }
 
 bool epaperBegin() {

@@ -47,3 +47,17 @@ the D3 rail switch.
 idle -- 5.1uA (at the pack)
 active -- 1-4mA on the display; the wake is too brief for the meter to resolve
 measurement, deadline to packet ready -- 22 ticks (21.5 ms), every cycle
+
+----------------
+
+Watchdog, interval 30 s, so a 60 s timeout. USB attached.
+
+- A temporary hang after packet 2, asleep in `delay()`, so the watchdog had
+  to count while the CPU slept: the board reset itself 50-60 s after the
+  hang, twice in a row. Each next boot logged
+  `Reset reason: 0x00000002 (watchdog)` and its packets carried flags `02`.
+- An upload started while the board was hung with the watchdog counting:
+  "Device programmed". The new firmware booted with
+  `Reset reason: 0x00000004 (software request)`, found `NRF_WDT->RUNSTATUS`
+  already set before it started the watchdog itself, and fed it in time:
+  packets 0 and 1 followed with no further reset.

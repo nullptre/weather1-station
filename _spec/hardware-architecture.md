@@ -1411,8 +1411,11 @@ What the diagram does not show, and why:
     fed once per cycle after the radio is back in SLEEP, whether or not
     the packet went out, so a dead radio module does not become a reboot
     every ten minutes. Once started it cannot be stopped short of a
-    reset; whether it keeps running into the bootloader is unverified,
-    and with a timeout of minutes an upload finishes first either way.
+    reset, and the soft reset that starts an upload does not stop it:
+    it keeps counting through the bootloader and into the next firmware
+    (`lessons-learned/tx-firmware-1213-bench.md`). With a timeout of
+    minutes an upload finishes first. Whether that next firmware can
+    change the timeout before the following reset is unverified.
 -   **Nothing is printed before the packet is out.** The cycle's log goes
     to USB after the transmission, so an attached serial monitor cannot
     move the transmit instant. There is no LED: outdoors nobody looks at

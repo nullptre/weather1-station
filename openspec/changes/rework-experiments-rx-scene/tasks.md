@@ -42,7 +42,17 @@ the three builds passing, so each one can be its own commit.
   - The table is 13 glyphs × 34 rows × 3 bytes = 1326 bytes.
   - The comments show `-`, `.`, `/` and `0`–`9` resting on row 30.
   - The em 15 run matched `font.cpp` exactly.
-- [ ] 2.2 In `firmware/shared/font.h`, add the `Font` descriptor and define `FONT_TEXT` and
+- [ ] 2.2 With the same recipe at em 15, rasterise `°` (U+00B0) and append it to
+  `FONT_DEJAVU_9X16` as the glyph for 0x7F, with its rows in comments like the rest.
+  - In `font.cpp`'s header, add the degree sign to the recipe and the character range.
+  - In `font.h`, set `FONT_LAST` to 0x7F and define `FONT_DEGREE_SIGN` (design.md, "The
+    degree sign").
+
+  Verify:
+  - `git diff firmware/shared/font.cpp` adds the one glyph and the header lines, and changes
+    none of the other 95 glyphs; the table is 96 × 32 = 3072 bytes.
+  - `pio run -e experiments-rx` and `pio run -e tx` build, and `pio test -e native` passes.
+- [ ] 2.3 In `firmware/shared/font.h`, add the `Font` descriptor and define `FONT_TEXT` and
   `FONT_DIGITS` (design.md). Each table keeps a declared size built from its own constants.
   Switch `drawChar()` in `epaper.cpp` to take a `const Font &`, so a character outside the
   font's range advances one blank cell. The text scene still draws exactly as before.
@@ -70,6 +80,7 @@ the three builds passing, so each one can be its own commit.
   - `git diff firmware/experiments-rx` is empty.
 - [ ] 3.2 In `main.cpp`, draw the scene in design.md's layout with the new calls:
   - the transmitter section with the digit row, the rule, and the receiver section
+  - `°C` after the transmitter's temperature and the die temperature
   - `--.--` for missing SHT45 values and before the first reading, and "no pack"
   - the three-line schedule text before the first reading
 
@@ -83,8 +94,9 @@ the three builds passing, so each one can be its own commit.
   - `grep -rn -e epaperShowLines -e SCENE_LINES -e MAX_LINES -e drawLine firmware` finds
     nothing.
   - Count each text line at its widest values (counters and cycles to six digits, unit 255,
-    "watchdog", pack 65535 mV, uptime to 8760 h): every line fits 42 characters.
-  - The digit row with `-40.00` and `100.00` ends at x ≤ 389.
+    "watchdog", pack 65535 mV, die -40.0 °C, uptime to 8760 h): every line fits 42
+    characters.
+  - The digit row with `-40.00 °C` and `100.00 %RH` ends at x ≤ 389.
 
 ## 4. Bench verification
 
@@ -96,6 +108,7 @@ the three builds passing, so each one can be its own commit.
   - Each refresh logs on serial about 180 s after the one before, and the update time is
     within the ~1.6 s update and ~1.9 s refresh the link run logged.
   - The panel matches design.md's layout, and no line is cut off.
+  - Both temperatures read `°C`, with the degree sign drawn as a ring.
   - The large temperature and humidity match the serial line for the cycle named in
     "heard in cycle N".
 - [ ] 4.2 Bench, transmitter off: reset the receiver and wait for its first refresh, about

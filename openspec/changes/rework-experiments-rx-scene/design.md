@@ -81,10 +81,10 @@ DejaVu Sans Mono at em 40, made by `font.cpp`'s recipe with two differences:
   its header, as `font.cpp` has them.
 - **Why em 40.** It is the largest size at which both values at their widest fit side by
   side with their units across the 378 px between the margins. The widest values are
-  `-40.00` and `100.00`, six cells each. Twelve cells of 24 px plus the units and their
-  4 px gaps come to 332 px of the 378, which leaves 42 px between the two columns. At em 44
-  (26 px) that gap drops to at most 22 px and the columns start to run together. At em 40
-  the digits are 30 px tall, against 11 px in the text font.
+  `-40.00` and `100.00`, six cells each. Twelve cells of 24 px plus `°C`, `%RH` and their
+  4 px gaps come to 341 px of the 378, which leaves 33 px between the two columns. At em 44
+  (26 px) that gap drops to at most 13 px and the columns run together. At em 40 the digits
+  are 30 px tall, against 11 px in the text font.
 - *Alternative: draw the 9 × 16 font at 2× or 3×.* Rejected for the reason in `font.h`:
   the glyph keeps its 144 pixels of shape, drawn as 2 px bars and staircase diagonals.
 
@@ -100,14 +100,25 @@ struct Font {
     uint8_t baseline;   // rows from the top of the cell to the baseline
     char    first, last;
 };
-extern const Font FONT_TEXT;    // 9 x 16, ' ' to '~', baseline 12
+extern const Font FONT_TEXT;    // 9 x 16, ' ' to 0x7F, baseline 12
 extern const Font FONT_DIGITS;  // 24 x 34, '-' to '9', baseline 30
+static const char FONT_DEGREE_SIGN = 0x7F;  // the text font's degree sign
 ```
+
+- **The degree sign.** The text font gains `°` (U+00B0), rasterised at em 15 by the same
+  recipe. It is a 5 × 5 ring in rows 1–5 that fits inside the ASCII set's 9 × 16 box, so
+  the other 95 glyphs come out unchanged. It is stored at 0x7F, right after `~`, which keeps
+  the range contiguous and the lookup `c - first`. The sketch writes a unit as
+  `FONT_DEGREE_SIGN` followed by `C`.
+  - *Alternative: `°` as UTF-8 in the source.* Rejected: it is two bytes, and the drawing
+    loop takes one byte per cell.
+  - *Alternative: draw the ring with rectangles.* Rejected: the typeface's own glyph
+    matches the text around it, and the recipe already makes it.
 
 - **Characters a font does not carry.** Any character outside a font's range advances one
   blank cell. That is how a space works in the digit font. In the text font it replaces
-  today's `?`: the sketch only formats printable ASCII, so the `?` has never had anything
-  to catch.
+  today's `?`: the sketch only formats printable ASCII and the degree sign, so the `?` has
+  nothing to catch.
 - **Table sizes.** Each table keeps a declared size built from its own constants, so a
   table of the wrong length stays a compile error, as `font.h` has it today.
 - **Units on the digits' baseline.** A unit drawn in the text font sits on the digits'
@@ -120,7 +131,7 @@ existing pitch of 22 px from y = 6 and the 11 px side margin:
 ```
   y   font
   6   text    TX unit 0    packet 286    reset software
- 34   digits    24.82 C            24.84 %RH
+ 34   digits    24.82 °C           24.84 %RH
  74   text    pack 4044 mV         heard in cycle 411
  96   text     14 B    RSSI -48 dBm    LQI 50
 118   text     01 00 1E 01 00 00 03 07 B2 09 B4 09 CC 0F
@@ -128,7 +139,7 @@ existing pitch of 22 px from y = 6 and the 11 px side margin:
 154   text    RX EXPERIMENT                cycle 412
 176   text    windows 412    heard 410    CRC bad 0
 198   text    noise floor -104 dBm
-220   text    rail 3.321 V          die 26.0 C
+220   text    rail 3.321 V          die 26.0 °C
 242   text    vdd min 3290       max 3330 mV
 264   text    up 2 h 17 m 4 s             USB connected
 ```
@@ -136,8 +147,8 @@ existing pitch of 22 px from y = 6 and the 11 px side margin:
 - **The digit row.** The digits' ink has 13 px of clear space above it and 11 px below.
   Each value is right-aligned in a six-cell field, so the decimal point holds still as
   values change. The temperature field starts at x = 11 and the humidity field at x = 210.
-  `C` and `%RH` follow their fields 4 px later, in the text font on the digits' baseline,
-  and `%RH` ends at x = 385.
+  `°C` and `%RH` follow their fields 4 px later, in the text font on the digits' baseline.
+  `°C` ends at x = 177, and `%RH` ends at x = 385.
 - **The rule.** It is 2 px thick, with 13 px of clear space above it and 10 px below it.
   It replaces the rule under the old heading, because the scene no longer has a single
   heading. The last line's cell ends at y = 280, which leaves 20 px of the panel unused.
@@ -145,6 +156,7 @@ existing pitch of 22 px from y = 6 and the 11 px side margin:
   - "heard in cycle N" moves from its own line to the pack line, at column 21. That way it
     still fits at a six-digit cycle count.
   - Uptime and USB share the last line, with USB at column 28.
+  - The die temperature reads `°C`, like the transmitter's.
   - The other lines keep today's text and columns.
 - **Missing values.**
   - A packet without both SHT45 bits draws `--.--` in both fields, units kept.
@@ -155,7 +167,7 @@ existing pitch of 22 px from y = 6 and the 11 px side margin:
     and `CYCLE_INTERVAL_S` as today's four are.
 - **Fit.** Every text line still fits 42 characters at its widest values: counters and
   cycles to six digits, unit 255, reset reason "software" or "watchdog", pack 65535 mV,
-  uptime to 8760 h.
+  die temperature -40.0 °C, uptime to 8760 h.
 - *Alternative: receiver on top, in today's order.* Rejected: the reading would sit in the
   middle of the panel, under the diagnostics.
 - *Alternative: transmitter on the left, receiver on the right.* Rejected: 21 columns per

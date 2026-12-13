@@ -14,9 +14,11 @@ screen.
   white and the same readings on black, one per refresh. The readings are on the panel at
   every refresh, not every other one.
 - The transmitter's temperature and humidity are drawn in a large digit font, with digits
-  30 px tall where today's text has digits 11 px tall. The units stay in the text font, on
-  the same baseline. A value the packet leaves out, and every value before the first
-  reading, reads `--.--`.
+  30 px tall where today's text has digits 11 px tall. The units, `°C` and `%RH`, stay in
+  the text font, on the same baseline. A value the packet leaves out, and every value before
+  the first reading, reads `--.--`.
+- The text font gains a degree sign, and both temperatures on the panel read `°C`: the
+  transmitter's reading and the receiver's die temperature.
 - The scene splits into two sections with a horizontal rule between them. The transmitter
   section is at the top: unit, packet number and reset reason, the large reading, pack
   voltage and the cycle it arrived in, the packet's length, RSSI and LQI, and the packet in
@@ -55,6 +57,8 @@ None. The receiver still follows `radio-packet` as it stands.
   the driver and into the sketch's layout.
 - `firmware/shared/font.h`: describes two fonts instead of one, each with its glyph table,
   cell size and baseline.
+- `firmware/shared/font.cpp`: one more glyph, `°`, rasterised by the same recipe and stored
+  right after `~`, at 0x7F. The other 95 glyphs do not change.
 - New `firmware/shared/font_digits.cpp`: DejaVu Sans Mono at em 40, rasterised by the same
   recipe as `font.cpp`. It covers `-` through `9`, in a 24 × 34 px cell, and takes about
   1.3 kB of flash.

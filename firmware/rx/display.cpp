@@ -38,6 +38,11 @@ static constexpr int tableY(int rows) {
     return COUNTERS_Y - LEADING - (rows + 1) * PITCH;
 }
 
+// The table's lines share one left edge, so that a marked row at the columns'
+// caps ends at the right margin.
+static const uint16_t TABLE_X = EPAPER_WIDTH - MARGIN_X - SCENE_TABLE_COLUMNS * FONT_WIDTH;
+static_assert(TABLE_X >= MARGIN_X, "the table must fit between the margins");
+
 // With every unit built, the table grows up to this far below the reading.
 static const uint16_t READING_BOX_BOTTOM = READING_Y + DIGITS_HEIGHT + BOX_MARGIN;
 static const uint16_t TABLE_MIN_GAP      = 14;
@@ -93,12 +98,15 @@ bool displayShow(const SceneInput &input) {
     drawReading(HUMIDITY_X, HUMIDITY_CHARS, text.humidity, "%");
 
     uint16_t y = tableY(text.rows);
-    epaperDrawText(MARGIN_X, y, text.header, FONT_TEXT);
+    epaperDrawText(TABLE_X, y, text.header, FONT_TEXT);
     for (uint8_t r = 0; r < text.rows; r++) {
         y += PITCH;
-        epaperDrawText(MARGIN_X, y, text.row[r], FONT_TEXT);
+        epaperDrawText(TABLE_X, y, text.row[r], FONT_TEXT);
     }
-    epaperDrawText(MARGIN_X, COUNTERS_Y, text.counters, FONT_TEXT);
+    // Right-aligned. The scene caps the line at SCENE_COLUMNS, so it never
+    // starts left of MARGIN_X.
+    const uint16_t counters_x = EPAPER_WIDTH - MARGIN_X - strlen(text.counters) * FONT_WIDTH;
+    epaperDrawText(counters_x, COUNTERS_Y, text.counters, FONT_TEXT);
 
     const bool shown = epaperShow(inverted);
     if (shown) {

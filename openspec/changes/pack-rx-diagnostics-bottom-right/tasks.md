@@ -144,7 +144,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
   - `pio run -e rx` builds and `pio test -e native` passes.
   - Temporarily appending four unbuilt units to `UNITS` fails the `rx` build on the new
     `static_assert`. Revert afterwards.
-- [ ] 4.3 In the same file, place the lines horizontally:
+- [x] 4.3 In the same file, place the lines horizontally:
   - `TABLE_X` is derived from `SCENE_TABLE_COLUMNS`. The header and every row start at
     it.
   - The counters start at `EPAPER_WIDTH − MARGIN_X − strlen × FONT_WIDTH`.

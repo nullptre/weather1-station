@@ -8,7 +8,8 @@
 #include "font.h"       // the text and reading fonts the scene is drawn in
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
 #include "sense.h"      // Sense-only IMU + microphone, held off at their rails
-#include "interval.h"   // the transmitters' interval, which the window is sized to
+#include "interval.h"   // the cycle interval, which the panel quotes
+#include "units.h"      // the transmitters, whose intervals the window is sized to
 #include "packet.h"     // the codec the transmitters encode with
 
 // --- Receiver experiment: listen, report, sleep -------------------------------
@@ -55,14 +56,16 @@ static const uint32_t GREEN_FLASH_MS = 300;    // LED green, at the start of a c
 static const uint32_t RX_WINDOW_MS   = 25000;  // radio listening, until the first packet
 static const uint32_t SLEEP_MS       = 10000;  // asleep, LED off
 
-// Held to the transmitters' interval, so that a change of CYCLE_INTERVAL_S
-// stops this build instead of silently costing packets.
-static_assert(SLEEP_MS < CYCLE_INTERVAL_S * 1000,
+// Held to the transmitters' intervals, so that a change of CYCLE_INTERVAL_S or
+// of the unit table stops this build instead of silently costing packets: the
+// sleep against the fastest unit, row 0, and the window against the slowest,
+// the last row.
+static_assert(SLEEP_MS < unitIntervalS(0) * 1000,
               "the sleep after a packet must end before the next packet: "
-              "choose SLEEP_MS and RX_WINDOW_MS again for this CYCLE_INTERVAL_S");
-static_assert(SLEEP_MS + RX_WINDOW_MS > CYCLE_INTERVAL_S * 1000,
+              "choose SLEEP_MS and RX_WINDOW_MS again for these intervals");
+static_assert(SLEEP_MS + RX_WINDOW_MS > unitIntervalS(UNIT_COUNT - 1) * 1000,
               "the window after the sleep must reach past the next packet: "
-              "choose SLEEP_MS and RX_WINDOW_MS again for this CYCLE_INTERVAL_S");
+              "choose SLEEP_MS and RX_WINDOW_MS again for these intervals");
 
 // The XIAO nRF52840's "LED_BUILTIN" is one of three separate LEDs (red, green,
 // blue) behind a single lens, so a color is just a mix of the three channels.
@@ -512,12 +515,13 @@ void loop() {
 }
 
 // When packets are heard. The window and the sleep are sized against the
-// transmitters' interval, CYCLE_INTERVAL_S, 30 s on the bench. After a packet
-// at t = 0 the receiver sleeps 10 s, flashes for 0.3 s and listens from about
-// 10.3 s to 35.3 s, so the next packet, at 30 s, falls inside the window and
-// closes it; a panel refresh moves the next window about 2 s later, which the
-// gap absorbs. Once locked on, every packet is heard, and `heard` keeps pace with
-// `windows` on the panel. Before the first packet, and again after a
+// transmitters' intervals: a unit arrives every 30-32 s on the bench, the cycle
+// interval plus its unit ID (units.h). After a packet at t = 0 the receiver
+// sleeps 10 s, flashes for 0.3 s and listens from about 10.3 s to 35.3 s, so
+// the next packet, at 30-32 s, falls inside the window and closes it; a panel
+// refresh moves the next window about 2 s later, which the gap absorbs. Once
+// locked on, every packet is heard, and `heard` keeps pace with `windows` on
+// the panel. Before the first packet, and again after a
 // transmitter reset moves its schedule, a 25 s window in every ~35 s cycle
 // finds the transmitter within two cycles, though not necessarily its packet 0
 // (_spec/lessons-learned/experiments-rx-link-1213-bench.md). A lost packet

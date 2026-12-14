@@ -50,7 +50,7 @@ own.
   - **The header comment** on polling points to `_spec/arrival-tracking.md` "The First Tracker" instead of saying a finished receiver sleeps on the interrupt.
   - **`experiments-rx`** computes `until` from its 25 s and calls `cc1101PrintRx()` after each window.
   - **Verify** that `pio run -e experiments-rx` and `pio run -e tx` build and `pio test -e native` passes.
-- [ ] 3.2 Bench, `experiments-rx` with the changed driver, unit 0 transmitting at 30 s, USB attached: paste at least five consecutive windows. Verify each packet is still heard and decoded, the driver's line reads as before plus the sync tick, and consecutive sync ticks are 30 720 apart within a few ticks.
+- [x] 3.2 Bench, `experiments-rx` with the changed driver, unit 0 transmitting at 30 s, USB attached: paste at least five consecutive windows. Verify each packet is still heard and decoded, the driver's line reads as before plus the sync tick, and consecutive sync ticks are 30 720 apart within a few ticks.
 
 ## 4. Tracker
 

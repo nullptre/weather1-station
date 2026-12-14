@@ -130,13 +130,28 @@ Reasoning: `_spec/hardware-architecture.md` §19 — "The Cycle in Firmware"
 - **WHEN** the transmitter runs its cycles on its pack
 - **THEN** its LED stays dark
 
-### Requirement: One unit configuration
-The transmitter SHALL take its unit ID, interval and output power from a single unit configuration. Until unit identity is settled, every transmitter SHALL use unit ID 0, a 300 s interval and 0 dBm.
-Reasoning: `_spec/hardware-architecture.md` §20 — "How a Transmitter Learns Which Unit It Is — Unresolved"
+### Requirement: Unit configuration from the unit table
+The transmitter SHALL take its unit ID, interval and output power from its row of the shared unit table, the row chosen by the unit index compiled into its image. Its unit ID SHALL be that index, and its interval the shared cycle interval plus one second per unit ID.
+Reasoning: `_spec/hardware-architecture.md` §20 — "How a Transmitter Learns Which Unit It Is"; `_spec/hardware-architecture.md` §19 — "Transmission Intervals"
 
-#### Scenario: Any transmitter, before identity is settled
-- **WHEN** any transmitter boots this firmware
-- **THEN** its packets carry unit ID 0, are transmitted every 300 s, and go out at 0 dBm
+#### Scenario: The second outdoor unit
+- **WHEN** a transmitter built with unit index 1 boots, on the 300 s service cycle interval
+- **THEN** its packets carry unit ID 1, are transmitted every 301 s, and go out at the output power in row 1 of the unit table
+
+### Requirement: A unit index with no row fails the build
+A transmitter build whose unit index has no row in the unit table SHALL fail, and the failure SHALL name the unit index as the cause.
+
+#### Scenario: An index past the last row
+- **WHEN** the unit index is set to 3 while the unit table has three rows
+- **THEN** the transmitter build fails, naming the unit index
+
+### Requirement: The boot log names the unit
+The transmitter's boot log SHALL give its unit ID and the name its row of the unit table carries.
+Reasoning: `_spec/hardware-architecture.md` §20 — "How a Transmitter Learns Which Unit It Is"
+
+#### Scenario: The second outdoor unit boots
+- **WHEN** a transmitter built with unit index 1 boots with a USB serial monitor attached
+- **THEN** its boot log gives unit ID 1 and the name "Outdoor 2"
 
 ### Requirement: The LED reports boot and pack condition at boot
 At the end of every boot, before the first packet, the transmitter SHALL flash its LED green for 300 ms, keep it dark for 500 ms, and then flash it blue for 300 ms if the pack reads at least 3200 mV, or red six times for 150 ms each, 150 ms apart, if it reads lower.

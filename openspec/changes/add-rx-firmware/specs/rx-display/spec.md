@@ -1,0 +1,134 @@
+# Spec Delta
+
+## Purpose
+
+What the receiver's e-paper panel shows and when it refreshes: the one transmitter whose
+reading is drawn large and how it is chosen, the diagnostics table beneath it, and the
+refresh rules that keep the panel alive and out of the radio's way. Its reasoning is in
+`_spec/receiver-display.md` and `_spec/hardware-architecture.md` §11, §12 and §20.
+
+## ADDED Requirements
+
+### Requirement: The coldest recent transmitter is shown large
+At every refresh the panel SHALL show large the temperature and humidity of one transmitter, the candidate with the lowest temperature. A candidate is a built unit heard within the last two of its intervals whose last packet carried both temperature and humidity. A tie SHALL go to the lower unit ID.
+Reasoning: `_spec/receiver-display.md` — "The Large Reading — the Coldest Transmitter"
+
+#### Scenario: Two candidates
+- **WHEN** unit 0 last read 12.4 °C and 61 %RH, unit 1 last read 9.8 °C and 70 %RH, and both are candidates
+- **THEN** the large row shows 9.8 °C and 70 %, both from unit 1
+
+#### Scenario: The colder unit has gone quiet
+- **WHEN** the unit with the lower last temperature was last heard more than two of its intervals ago
+- **THEN** it is not a candidate and the other unit is shown large
+
+#### Scenario: A packet without the SHT45 values
+- **WHEN** a unit's last packet left out temperature or humidity
+- **THEN** that unit is not a candidate
+
+#### Scenario: The choice changes between refreshes
+- **WHEN** at the next refresh the other candidate reads the lower temperature
+- **THEN** the large row shows that unit's temperature and humidity
+
+#### Scenario: Equal temperatures
+- **WHEN** both candidates read the same temperature
+- **THEN** the unit with the lower ID is shown large
+
+### Requirement: No candidate shows placeholders
+When no transmitter is a candidate, the large row SHALL show `--.-` for the temperature and `--` for the humidity, and SHALL NOT show a value from an earlier packet.
+Reasoning: `_spec/receiver-display.md` — "The Large Reading — the Coldest Transmitter"
+
+#### Scenario: Every transmitter is silent
+- **WHEN** no built unit has been heard within the last two of its intervals
+- **THEN** the large row shows `--.-` and `--`
+
+### Requirement: Resolution of the large reading
+The temperature SHALL be shown to 0.1 °C, rounded half away from zero, with no minus sign on a value that rounds to zero. The humidity SHALL be clamped to 0–100 %RH and shown as a whole percent, rounded half away from zero.
+Reasoning: `_spec/receiver-display.md` — "Resolution"; `_spec/hardware-architecture.md` §20 — "Why the Packet Has This Shape"
+
+#### Scenario: Temperatures
+- **WHEN** the temperature is 24.85 °C, −0.05 °C or −0.04 °C
+- **THEN** it reads 24.9, −0.1 or 0.0
+
+#### Scenario: Humidity beyond the range
+- **WHEN** the humidity is 119.00 %RH or −6.00 %RH
+- **THEN** it reads 100 or 0
+
+#### Scenario: Humidity rounding
+- **WHEN** the humidity is 56.50 %RH
+- **THEN** it reads 57
+
+### Requirement: A table row per built transmitter
+Below the large row the panel SHALL show a table with one row per built transmitter, labelled by its unit ID. Each row gives the pack voltage, RSSI and sequence number of the unit's last packet, the time since it was last heard, and its last temperature. The row of the transmitter shown large SHALL be marked. A value the unit has not sent SHALL show as `--`.
+Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
+
+#### Scenario: A unit never heard
+- **WHEN** a built unit has not been heard since boot
+- **THEN** every value in its row shows `--`
+
+#### Scenario: Pack voltage left out
+- **WHEN** a unit's last packet left out the pack voltage
+- **THEN** its row's voltage shows `--` and its other values are shown
+
+#### Scenario: The marked row
+- **WHEN** unit 1 is shown large
+- **THEN** unit 1's row is marked and no other row is
+
+### Requirement: A table row for the receiver
+The table SHALL end with a receiver row giving, under the same column labels as the transmitter rows, the receiver's 3.3 V rail voltage, the last noise floor it measured, its uptime, and whether it is running on USB or on its battery.
+Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
+
+#### Scenario: On USB
+- **WHEN** USB power is present
+- **THEN** the receiver row says USB and gives the rail voltage under the same label as the transmitters' pack voltage
+
+#### Scenario: On the battery
+- **WHEN** USB power is absent
+- **THEN** the receiver row says BAT
+
+### Requirement: Uptime survives the tick wrap
+The uptime SHALL keep increasing across the 32-bit tick wrap.
+Reasoning: `_spec/lessons-learned/time-is-counted-in-ticks.md` — "The tick count wraps every 48.5 days, and `millis()` jumps"
+
+#### Scenario: Fifty days up
+- **WHEN** the receiver has run for 50 days without a reset
+- **THEN** its uptime reads 50 days
+
+### Requirement: Link counters
+Below the table the panel SHALL show three counts since boot: packets accepted, predicted windows that ended without their unit's packet, and packets that failed the CRC.
+Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
+
+#### Scenario: A missed window
+- **WHEN** a unit's window ends without its packet
+- **THEN** the missed count shown at the next refresh is one higher
+
+### Requirement: One refresh per refresh period
+The panel SHALL be refreshed once per refresh period, which is the cycle interval or 180 s, whichever is longer. It SHALL never be refreshed sooner than 180 s after the previous refresh or after boot.
+Reasoning: `_spec/hardware-architecture.md` §11 — "Mandatory Panel-Handling Rules"; `_spec/receiver-display.md` — "When the Panel Refreshes"
+
+#### Scenario: Nothing heard all day
+- **WHEN** no transmitter is heard for 24 hours
+- **THEN** the panel is still refreshed once per refresh period
+
+#### Scenario: The bench interval
+- **WHEN** the cycle interval is 30 s
+- **THEN** the panel is refreshed every 180 s
+
+### Requirement: A refresh waits for a gap
+A refresh SHALL start only when no listen is due to begin within the next 5 s, and never while a search is running. A refresh that cannot start SHALL wait for the next such gap.
+Reasoning: `_spec/receiver-display.md` — "When the Panel Refreshes"
+
+#### Scenario: A window is about to open
+- **WHEN** a refresh falls due 2 s before a unit's window opens
+- **THEN** the window runs first and the refresh starts after it ends
+
+#### Scenario: A search is running
+- **WHEN** a refresh falls due while a search is running
+- **THEN** the refresh starts after the search ends
+
+### Requirement: The panel sleeps after every refresh
+The panel SHALL be put into deep sleep and parked with RST low and CS high at the end of every refresh, including a refresh that failed or timed out.
+Reasoning: `_spec/hardware-architecture.md` §11 — "Mandatory Panel-Handling Rules"
+
+#### Scenario: A refresh times out
+- **WHEN** the panel's BUSY line never falls during a refresh
+- **THEN** the refresh is abandoned and the panel is still put to sleep and parked

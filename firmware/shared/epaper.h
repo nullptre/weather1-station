@@ -79,6 +79,12 @@ uint16_t epaperDrawText(uint16_t x, uint16_t y, const char *text, const Font &fo
 // Fill a rectangle with black.
 void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 
+// Clear a rectangle to white.
+void epaperClearRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
+
+// Draw a 1 px black line from (x0, y0) to (x1, y1), either end possibly off the panel.
+void epaperDrawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1);
+
 // Show the scene drawn since epaperClear(): wake the panel, initialise, write
 // the frame, run a full update, sleep the panel and park it again. Takes
 // roughly two seconds, most of it waiting on BUSY.

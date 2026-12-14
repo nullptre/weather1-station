@@ -13,11 +13,13 @@
 // these: _spec/receiver-display.md.
 //
 // Pure: it takes a snapshot and returns strings, so the host tests check every
-// string the panel shows. Only the drawing, in display.cpp, is left to the
-// bench.
+// string the panel shows. display.cpp only places them.
 
 // The text font's columns across the panel (font.h).
 static const uint8_t SCENE_COLUMNS = 42;
+
+// A marked table row at the columns' caps is exactly this wide (scene.cpp).
+static const uint8_t SCENE_TABLE_COLUMNS = 36;
 
 // The degree sign's code in the fonts: font.h's FONT_DEGREE_SIGN, restated
 // because font.h includes Arduino.h. display.cpp checks that the two agree.

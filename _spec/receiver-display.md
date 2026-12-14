@@ -7,8 +7,8 @@ it shows is the user's choice of 2026-12-14; this document is the
 reasoning behind it. The requirements are the `rx-display` capability in
 OpenSpec.
 
-The panel has three parts: one large reading, a diagnostics table below
-a rule, and a line of link counters.
+The panel has three parts over a background pattern: one large reading,
+a diagnostics table, and a line of link counters.
 
 ## The Large Reading — the Coldest Transmitter
 
@@ -82,10 +82,9 @@ leading cell adds a whole digit cell to the gap.
 
 ## The Diagnostics Table
 
-Below a rule, in the text font: one row per built transmitter, labelled
-by its unit ID, then one row for the receiver. The units of each column
-sit in its header, which keeps every row well inside the panel's 42
-columns.
+In the text font: one row per built transmitter, labelled by its unit
+ID, then one row for the receiver. The units of each column sit in its
+header, which keeps the rows narrow.
 
 **A transmitter's row** gives its last packet's pack voltage, RSSI and
 packet number, the time since it was heard, and its own temperature. The
@@ -120,6 +119,32 @@ unit not heard since boot shows `--` throughout.
 windows that ended without their unit's packet, and packets that failed
 the CRC: the link's reliability, which the sequence number in every
 packet exists to measure (§20).
+
+**The table and the counters sit at the bottom, packed against the right
+margin, by the user's choice of 2026-12-14** over keeping the labels at
+the left margin. The counters are the last line, their ink as far above
+the bottom edge as the side margins are wide, and the table sits
+directly above them, growing upward by a row when a unit is built. The
+space under the reading is left for data a later change adds, in a box
+of its own. It is 101 px tall with two units built and 79 px with every
+unit built, and a later change should plan for the 79 px.
+
+**The columns are sized to the values the hardware produces, not to
+their C types**, each as wide as its widest such value with one space
+before it:
+
+-   The pack voltage stays under about 7.2 V: a 1:2 divider into the
+    SAADC's 3.6 V full scale (`transmitter-wiring.md`).
+-   The RSSI is −138 to −11 dBm, the span of the CC1101's register.
+-   The temperature is −45.0 to 130.0 °C, the span of the SHT45's
+    conversion.
+-   The values that grow with time are capped: the packet number and
+    the uptime at 8 characters, `999d 23h` (2.7 years), and the age at
+    `999 d`. Past a cap, only that row shifts right.
+
+**The counters are unpadded and right-aligned.** A label moves only
+when a count to its right gains a digit, which happens a handful of
+times in the receiver's life.
 
 ## When the Panel Refreshes
 
@@ -173,6 +198,34 @@ after boot is black on white.
 
 **It costs nothing.** The full-update waveform drives every pixel to its
 target either way (`firmware/shared/epaper.h`).
+
+## The Background Pattern
+
+**A pattern drawn fresh at every refresh makes each refresh look
+unique**, the user's reason of 2026-12-14. It adds to what the
+alternating background already shows: a stalled screen stands out from
+across the room. The pattern is a Truchet tiling in 1 px lines, and its
+cell size, joining shape and grid offset are drawn at random each
+refresh.
+
+**Any random shape joins up.** A Truchet cell joins its edge midpoints
+in two pairs, each around one corner. A shape that starts and ends at
+the two midpoints around its corner and stays inside that corner's
+quarter of the cell meets its neighbours' lines at the same pixels, and
+kept clear of the cell's centre it never touches the other pair's
+shape. The cell size is even, so that the midpoint is a whole pixel.
+
+**One shape per refresh**, chosen by the user from rendered previews
+over a mix of shapes within one refresh. The texture stays consistent
+across the panel, and the variety moves to the next refresh. The shape
+is a jagged line, a superellipse quarter or a Bezier curve. A rippled
+arc was dropped: at these cell sizes its 3 px ripple turned into
+stairs.
+
+**Text sits on blank boxes, 4 px past it, without frames**, which the
+user preferred to framed boxes. A reading's box starts at its first
+character, so its field's blank cells show the pattern. The boxes
+separate the reading from the table, so no rule is drawn between them.
 
 ## Where the Reasoning Lives
 

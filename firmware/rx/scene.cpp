@@ -9,13 +9,13 @@ static const uint8_t SHT45_VALUES = PACKET_HAS_TEMPERATURE | PACKET_HAS_HUMIDITY
 static const char NOT_SENT[] = "--";
 
 // The table's columns, right-aligned in these widths, so that each value holds
-// still as it changes. Units sit in the header rather than in the rows. At the
-// widest value each field can carry — "65.54" V, "-138" dBm, an 8-digit packet
-// number (95 years at the bench's 30 s), "49710 d", "-327.7" — a marked row is
-// exactly SCENE_COLUMNS wide, and the receiver's uptime keeps a space before
-// it up to "9999d 23h", 27 years.
-#define COLUMNS_FORMAT "%-3s%6s%6s%10s%8s"  // label, V, dBm, packet, age
-#define ROW_FORMAT COLUMNS_FORMAT "%7s"      // and the transmitter's °C
+// still as it changes. Units sit in the header rather than in the rows. Each
+// field is its cap plus one space: "7.20" V, "-138" dBm, an 8-digit packet
+// number or "999d 23h" of uptime, "999 d" of age, "-45.0" °C. A value past its
+// cap shifts only its own row. Why these caps: _spec/receiver-display.md, "The
+// Diagnostics Table".
+#define COLUMNS_FORMAT "%-3s%5s%5s%9s%6s"  // label, V, dBm, packet, age
+#define ROW_FORMAT COLUMNS_FORMAT "%6s"     // and the transmitter's °C
 static const char MARKER[] = " <";
 
 static bool hasSht45(const Packet &p) {
@@ -142,9 +142,9 @@ void sceneCompose(const SceneInput &in, SceneText *out) {
     }
     receiverRow(in, out->row[out->rows++]);
 
-    // Padded so the labels hold still as the counts grow; at seven, six and
-    // six digits the line is exactly SCENE_COLUMNS wide.
-    snprintf(out->counters, sizeof(out->counters), "heard %-7lu missed %-6lu CRC bad %lu",
+    // Right-aligned on the panel, so unpadded; at seven, five and five digits
+    // the line is exactly SCENE_COLUMNS wide.
+    snprintf(out->counters, sizeof(out->counters), "heard %lu  missed %lu  CRC bad %lu",
              (unsigned long)in.heard, (unsigned long)in.missed,
              (unsigned long)in.crc_failed);
 }

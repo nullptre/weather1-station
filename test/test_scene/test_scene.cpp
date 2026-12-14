@@ -7,7 +7,7 @@
 
 // The rx-display scenarios that have no hardware in them: which unit is shown
 // large, every string the panel shows, and that every line fits the panel's
-// 42 columns. How the scene looks once drawn is a bench check.
+// 42 columns.
 
 static const uint32_t I0_S = unitIntervalS(0);
 static const uint32_t I1_S = unitIntervalS(1);
@@ -141,28 +141,28 @@ static void test_humidity_rounds_to_a_whole_percent() {
 static void test_the_header_and_a_marked_row_line_up() {
     heard(0, 2485, 5650, 45);
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("        V   dBm    packet     age     \x7F" "C", text.header);
-    TEST_ASSERT_EQUAL_STRING("TX0  4.03   -21    123456    45 s   24.9 <", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("       V  dBm   packet   age    \x7F" "C", text.header);
+    TEST_ASSERT_EQUAL_STRING("TX0 4.03  -21   123456  45 s  24.9 <", text.row[0]);
 }
 
 static void test_a_unit_never_heard_shows_dashes_throughout() {
     heard(0, 1240, 6100);
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("TX1    --    --        --      --     --", text.row[1]);
+    TEST_ASSERT_EQUAL_STRING("TX1   --   --       --    --    --", text.row[1]);
 }
 
 static void test_a_left_out_pack_voltage_shows_dashes_and_the_rest() {
     heard(0, 1240, 6100, 45);
     in.units[0].packet.mask = PACKET_HAS_TEMPERATURE | PACKET_HAS_HUMIDITY;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("TX0    --   -21    123456    45 s   12.4 <", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("TX0   --  -21   123456  45 s  12.4 <", text.row[0]);
 }
 
 static void test_a_packet_without_the_sht45_values_shows_dashes_for_its_temperature() {
     heard(0, 1240, 6100, 45);
     in.units[0].packet.mask = PACKET_HAS_PACK_VOLTAGE;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("TX0  4.03   -21    123456    45 s     --", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("TX0 4.03  -21   123456  45 s    --", text.row[0]);
 }
 
 static void test_only_the_row_shown_large_is_marked() {
@@ -193,16 +193,16 @@ static void test_the_receiver_row_on_usb_and_on_its_battery() {
     in.uptime_s    = (12 * 24 + 3) * 3600 + 59;
     sceneCompose(in, &text);
     const char *rx = text.row[text.rows - 1];
-    TEST_ASSERT_EQUAL_STRING("RX   3.32  -104   12d 03h     USB", rx);
+    TEST_ASSERT_EQUAL_STRING("RX  3.32 -104  12d 03h   USB", rx);
 
     in.usb = false;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("RX   3.32  -104   12d 03h     BAT", text.row[text.rows - 1]);
+    TEST_ASSERT_EQUAL_STRING("RX  3.32 -104  12d 03h   BAT", text.row[text.rows - 1]);
 }
 
 static void test_the_receiver_row_before_any_noise_floor() {
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("RX   3.32    --    0h 00m     USB", text.row[text.rows - 1]);
+    TEST_ASSERT_EQUAL_STRING("RX  3.32   --   0h 00m   USB", text.row[text.rows - 1]);
 }
 
 // --- Ages, uptime, voltages -----------------------------------------------------
@@ -257,44 +257,54 @@ static void test_the_counters_line_and_a_missed_window() {
     in.heard  = 2880;
     in.missed = 3;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("heard 2880    missed 3      CRC bad 0", text.counters);
+    TEST_ASSERT_EQUAL_STRING("heard 2880  missed 3  CRC bad 0", text.counters);
 
     in.missed++;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("heard 2880    missed 4      CRC bad 0", text.counters);
+    TEST_ASSERT_EQUAL_STRING("heard 2880  missed 4  CRC bad 0", text.counters);
 }
 
 // --- Every line fits the panel --------------------------------------------------
 
+// At the columns' caps (_spec/receiver-display.md, "The Diagnostics Table").
+// The marked row was heard within two intervals, so the age's cap is in TX1's.
 static void test_every_line_at_its_widest_values_fits_42_columns() {
     for (uint8_t u = 0; u < UNIT_COUNT; u++) {
-        heard(u, -32768, 32767, 4294967295u);
-        in.units[u].packet.pack_mv  = 65535;
+        heard(u, -4500, 10000, 999 * 86400);
+        in.units[u].packet.pack_mv  = 7200;
         in.units[u].packet.sequence = 99999999;
         in.units[u].rssi_dbm        = -138;
     }
     in.units[0].age_s = 0;  // a candidate, so its row is marked
-    in.rail_mv     = 65535;
     in.noise_valid = true;
     in.noise_dbm   = -138;
-    in.uptime_s    = 9999ull * 86400 + 23 * 3600;
+    in.uptime_s    = 999ull * 86400 + 23 * 3600;
     in.heard       = 9999999;
-    in.missed      = 999999;
-    in.crc_failed  = 999999;
+    in.missed      = 99999;
+    in.crc_failed  = 99999;
     sceneCompose(in, &text);
 
     TEST_ASSERT_EQUAL_INT8(0, text.shown);
-    TEST_ASSERT_EQUAL_STRING("TX0 65.54  -138  99999999     0 s -327.7 <", text.row[0]);
-    TEST_ASSERT_EQUAL_STRING("TX1 65.54  -138  99999999 49710 d -327.7", text.row[1]);
-    TEST_ASSERT_EQUAL_STRING("RX  65.54  -138 9999d 23h     USB", text.row[2]);
-    TEST_ASSERT_EQUAL_STRING("heard 9999999 missed 999999 CRC bad 999999", text.counters);
+    TEST_ASSERT_EQUAL_STRING("TX0 7.20 -138 99999999   0 s -45.0 <", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("TX1 7.20 -138 99999999 999 d -45.0", text.row[1]);
+    TEST_ASSERT_EQUAL_STRING("RX  3.32 -138 999d 23h   USB", text.row[2]);
+    TEST_ASSERT_EQUAL_STRING("heard 9999999  missed 99999  CRC bad 99999", text.counters);
 
+    TEST_ASSERT_EQUAL_size_t(SCENE_TABLE_COLUMNS, strlen(text.row[0]));
     TEST_ASSERT_TRUE(strlen(text.header) <= SCENE_COLUMNS);
     for (uint8_t r = 0; r < text.rows; r++) {
         TEST_ASSERT_TRUE(strlen(text.row[r]) <= SCENE_COLUMNS);
     }
-    TEST_ASSERT_EQUAL_size_t(SCENE_COLUMNS, strlen(text.row[0]));
     TEST_ASSERT_EQUAL_size_t(SCENE_COLUMNS, strlen(text.counters));
+}
+
+static void test_a_value_wider_than_its_column_shifts_only_its_own_row() {
+    heard(0, 2485, 5650, 45);
+    heard(1, 2485, 5650, 45);
+    in.units[0].packet.sequence = 1234567890;
+    sceneCompose(in, &text);
+    TEST_ASSERT_EQUAL_STRING("TX0 4.03  -211234567890  45 s  24.9 <", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("TX1 4.03  -21   123456  45 s  24.9", text.row[1]);
 }
 
 int main() {
@@ -323,5 +333,6 @@ int main() {
     RUN_TEST(test_volts_have_two_decimals);
     RUN_TEST(test_the_counters_line_and_a_missed_window);
     RUN_TEST(test_every_line_at_its_widest_values_fits_42_columns);
+    RUN_TEST(test_a_value_wider_than_its_column_shifts_only_its_own_row);
     return UNITY_END();
 }

@@ -96,7 +96,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
 
 ## 3. The pattern
 
-- [ ] 3.1 Write `firmware/rx/pattern.h` and `pattern.cpp` as design.md's "The pattern"
+- [x] 3.1 Write `firmware/rx/pattern.h` and `pattern.cpp` as design.md's "The pattern"
   says:
   - `fmix32` and xorshift32.
   - `patternStyle(seed)`: an even cell size from 18 to 36, a family with equal odds and

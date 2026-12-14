@@ -3,9 +3,10 @@
 The work goes on a branch, `pack-rx-diagnostics-bottom-right`, off `move-to-openspec`. Its
 first commit holds these planning artifacts, as the earlier changes' did.
 
-- **Bench tasks.** The user runs them: they upload or reset the board, then paste the serial
-  output back or report and photograph what the panel shows. Nothing here uploads to a board
-  on its own.
+- **No bench task.** The tests, the `static_assert`s and the builds verify the change, and
+  its look was settled from previews rendered with the real fonts. Nothing here needs the
+  user at the board (`.claude/rules/manual-checks-earn-their-place.md`; design.md,
+  "Verification").
 - **`pio`.** It is `~/.platformio/penv/bin/pio`, which is not on the shell's PATH.
 - **Commits.** Every task leaves the `rx` build and the native tests passing, so each one
   can be its own commit. A task that touches `firmware/shared/` also leaves `tx` and
@@ -116,6 +117,9 @@ first commit holds these planning artifacts, as the earlier changes' did.
     and 2 give different ones.
   - The segments `patternDraw` hands over at 400 × 300 reach all four edges of the
     panel.
+  - The lines join, over 1 000 seeds. Split the recorded segments into polylines wherever
+    a segment does not start where the last one ended. Every polyline then starts and
+    ends on the midpoint of a cell edge, given the style's cell size and grid offset.
 
   Verify: `pio test -e native` passes and `pio run -e rx` builds.
 
@@ -157,28 +161,10 @@ first commit holds these planning artifacts, as the earlier changes' did.
 
   Verify: `pio run -e rx` builds and `pio test -e native` passes.
 
-## 5. Bench
-
-- [ ] 5.1 Bench, by the user: upload the `rx` build (`pio run -e rx -t upload`) with unit 0
-  transmitting. Photograph the first three refreshes, about 180 s apart, and paste the
-  serial log.
-
-  Verify:
-  - Each refresh shows a different pattern over the whole panel, edge to edge, and the
-    second is inverted with its pattern.
-  - The lines join across cell edges without gaps or jogs.
-  - No pattern pixel shows inside a box, and the text reads as clearly as before. Judge
-    whether 1 px lines are too faint.
-  - The reading is where it was, the rule is gone, and the table's marked row and the
-    counters end at the right margin, with the counters as the last line.
-  - Each refresh logs about the 1867 ms of
-    `_spec/lessons-learned/rx-firmware-1214-bench.md`.
-
-  Record nothing in `_spec/lessons-learned/` unless a result contradicts design.md.
-
 ## Workflow follow-up
 
-- Archive the change after the bench check.
+- Archive the change once every task is done. Report it as verified by tests and builds,
+  not as seen working on the panel.
 - After archive, update `openspec/specs/rx-display/spec.md`'s Purpose. It should name the
   background pattern and the boxes, and say that the table and the counters sit at the
   bottom.

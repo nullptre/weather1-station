@@ -89,5 +89,5 @@ None.
   - A new section gives the reasoning for the background pattern and the boxes.
   - The opening no longer describes a rule.
 - Builds and tests: `rx`, `tx` and `experiments-rx` must build, and `pio test -e native`
-  must pass. The panel itself is checked on the bench (`_spec/hardware-architecture.md`
-  §21, "Host Tests Check the Logic, the Bench Checks the Hardware").
+  must pass. Those checks verify the change, with no bench task: its look was settled
+  from previews rendered with the real fonts.

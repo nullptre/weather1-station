@@ -43,14 +43,14 @@ Pattern", written by task 1. This document covers only how the change builds the
 - Every width and position is derived from one constant or from the strings themselves. A
   wrong constant fails the build or a host test instead of drawing a misplaced line.
 - The pattern is a pure function of its seed, so the host tests check its rules over
-  thousands of seeds. Only the seed's source and the drawing are left to the bench.
+  thousands of seeds, including that its lines join across cells.
 
 **Non-Goals:**
 - No change to the reading row's font, size or position.
 - No change to what any line of text says. Only its spacing and its place change.
 - No host test of pixel positions. The native env compiles neither `display.cpp` nor
-  `epaper.cpp`, and the placement is arithmetic that the bench shows at a glance
-  (`_spec/hardware-architecture.md` §21).
+  `epaper.cpp`. A misplaced box or line would show the next time anyone looks at the
+  panel, and its fix is a small follow-up change.
 
 ## Decisions
 
@@ -195,15 +195,35 @@ The inversion in `epaperShow()` then flips all of it together.
 of its own, which would cut a blank band across the pattern and separate nothing more.
 `RULE_Y` goes with it.
 
+### Verification
+
+**The change has no bench task** (`.claude/rules/manual-checks-earn-their-place.md`).
+- The host tests pin the table's and the counters' strings, and the pattern's rules: the
+  shape's contract, its families and sizes, coverage to the edges, and the joins.
+- `static_assert`s hold the layout.
+- The look was settled from previews rendered with the real fonts and this document's
+  arithmetic.
+
+What only the board could show stays unverified:
+- the RNG's seeds;
+- the drawing time;
+- how 1 px lines look on the real panel.
+
+Each of those would show in normal use and is cheap to fix. None decides later work or
+hides a serious failure.
+
 ## Risks / Trade-offs
 
 - **One space between columns may run values together at their widest**, e.g.
   `7.20 -138 99999999`. → Typical values leave wider gaps, since `-62` sits in a 5-wide
-  field. The bench shows typical rows (task 5). The widest row's string is pinned by the
-  host test and can be read there.
+  field. The previews show both typical and wide rows, and the host test pins the widest
+  row's string.
 - **1 px lines may look faint on the panel.** It has about 120 dpi, and the previews were
-  judged on a screen. → The bench photographs decide (task 5). The line weight is a
+  judged on a screen. → It would show the first time anyone looks. The line weight is a
   single place to change in `patternDraw`.
+- **No test reaches the `RNG` peripheral.** → If it returned a constant, every refresh
+  would show the same pattern. If the wait for a value never ended, the first refresh
+  would never come. Either shows at once on the panel.
 - **The space under the reading shrinks when the Indoor unit is built.** Between the
   reading's boxes, whose bottom is at y = 75, and the table's box it is 101 px with two
   units built and 79 px with three. → `_spec/receiver-display.md` states the 79 px case

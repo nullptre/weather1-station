@@ -7,7 +7,7 @@
 
 // The rx-display scenarios that have no hardware in them: which unit is shown
 // large, every string the panel shows, and that every line fits the panel's
-// 42 columns. How the scene looks once drawn is a bench check.
+// 42 columns.
 
 static const uint32_t I0_S = unitIntervalS(0);
 static const uint32_t I1_S = unitIntervalS(1);

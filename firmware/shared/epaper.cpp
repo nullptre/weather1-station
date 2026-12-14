@@ -379,7 +379,7 @@ void epaperClear() {
 
 // Turn the finished scene over: background black, ink white. Done as a last
 // pass across the whole buffer rather than by teaching each drawing routine
-// which way round it is working — the glyphs, the rule and the empty margins
+// which way round it is working — the glyphs, the lines and the empty margins
 // all flip together, and nothing above this line has to know.
 static void invertFrame() {
     for (size_t i = 0; i < sizeof(frame); i++) {

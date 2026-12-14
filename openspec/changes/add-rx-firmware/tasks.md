@@ -122,7 +122,7 @@ own.
 - [ ] 8.1 Bench, receiver on USB running `rx`, unit 0 transmitting at 30 s, unit 1 not transmitting: paste the boot log and the first five minutes. Verify the boot search hears unit 0, runs its full length because unit 1 is silent, and logs unit 1's next search 1 h later. Verify unit 0 is then heard in its window every 30 s.
 - [ ] 8.2 Bench, as 8.1: paste at least 30 consecutive arrivals of unit 0. Verify each is heard in its window, and that the residuals sit well inside ±103 ticks. Record them, with the conditions and their spread, as a measurement log in `_spec/lessons-learned/`, add it to that directory's README index, and point to it from "The First Tracker".
 - [ ] 8.3 Bench: press unit 0's reset button while the receiver tracks it, and paste the log until it is tracked again. Verify three empty windows, then a search that hears it, a logged reboot with reset reason pin, and tracking resumed from the new arrival.
-- [ ] 8.4 Bench: after the first refresh, describe or photograph the panel. Verify:
+- [x] 8.4 Bench: after the first refresh, describe or photograph the panel. Verify:
   - the large row shows unit 0's temperature, and its humidity as a whole percent;
   - TX0's row is marked, TX1's row is all `--`, and the RX row shows the rail voltage, the noise floor, the uptime and USB;
   - the counters line is present;

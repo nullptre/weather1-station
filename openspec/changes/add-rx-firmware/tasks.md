@@ -111,7 +111,7 @@ own.
 
 ## 7. Receiver firmware
 
-- [ ] 7.1 Write `firmware/rx/display.cpp` and `firmware/rx/main.cpp`.
+- [x] 7.1 Write `firmware/rx/display.cpp` and `firmware/rx/main.cpp`.
   - **`display.cpp`** reads the rail and USB from `telemetry`, composes the scene with `scene`, and draws it per design.md "The panel": the large row in `experiments-rx`'s field layout narrowed to whole percent, a rule, the table, the counters line. It shows the result with `epaperShow()`.
   - **`main.cpp` boot** follows design.md "Boot".
   - **`main.cpp` loop** runs one step and prints its report after it, in the forms the `rx-cycle` log requirements name: each arrival with its residual, each empty window, each search with the units found and not found and their next search, each reboot, and each refresh.

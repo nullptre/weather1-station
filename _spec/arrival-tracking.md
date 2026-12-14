@@ -291,7 +291,8 @@ measuring the noise floor, logging — moves the model.
 **Each residual is logged**: the arrival minus its prediction, in ticks.
 That is the measurement *Sizing the Window* asks for before anything is
 tightened, and the evidence for learning the period and adapting the
-guard later. GDO0 is still polled through every listen, at full CPU
+guard later. On the bench they sit at 0 or +1 tick
+(`lessons-learned/rx-firmware-1214-bench.md`). GDO0 is still polled through every listen, at full CPU
 current. Nothing is kept across a reboot, so every boot starts with one
 search for every built unit (*Acquisition*).
 

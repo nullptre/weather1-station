@@ -34,6 +34,19 @@ static void setLed(bool red, bool green, bool blue) {
     digitalWrite(LED_BLUE, blue ? LOW : HIGH);
 }
 
+// Green for ~100 ms after every step, a listen or a refresh, to show the
+// receiver is running. Cut short at the next listen's start, so a blink never
+// opens a window late (_spec/arrival-tracking.md, "The First Tracker").
+static const Ticks BLINK_TICKS = 100 * TICKS_PER_SECOND / 1000;
+
+static void blink() {
+    const Ticks now  = clockNow();
+    const Ticks next = trackerNextListen(now).start;
+    setLed(false, true, false);
+    clockSleepUntil((int32_t)(next - now) < (int32_t)BLINK_TICKS ? next : now + BLINK_TICKS);
+    setLed(false, false, false);
+}
+
 void setup() {
     // The IMU and microphone rails float until this runs (sense.h), so it goes
     // first. Then blue for as long as setup() runs.
@@ -219,4 +232,5 @@ void loop() {
     } else {
         printListen(r);
     }
+    blink();
 }

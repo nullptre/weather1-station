@@ -44,12 +44,12 @@ CycleReport cycleRun() {
 
     uint8_t buf[PACKET_MAX_LEN];
     const size_t len = packetEncode(&packet, buf, sizeof(buf));
-    report.measure_ticks = scheduleNow() - report.deadline;
+    report.measure_ticks = clockNow() - report.deadline;
 
     // At D(n) + OFFSET however long the measurement took, or at once if it ran
     // past that, with the next deadline untouched either way.
     report.overrun = scheduleWaitTransmit(report.deadline);
-    report.sent_at = scheduleNow();
+    report.sent_at = clockNow();
 
     report.radio = cc1101Present() ? cc1101Send(buf, (uint8_t)len)
                                    : CC1101_SEND_NO_RADIO;

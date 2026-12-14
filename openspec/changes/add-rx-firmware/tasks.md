@@ -35,7 +35,7 @@ own.
 
 ## 2. Shared clock
 
-- [ ] 2.1 Create `firmware/shared/clock.{h,cpp}` per design.md "The clock and the watchdog move to `shared/`".
+- [x] 2.1 Create `firmware/shared/clock.{h,cpp}` per design.md "The clock and the watchdog move to `shared/`".
   - **Contents.** `Ticks`, `TICKS_PER_SECOND`, `clockNow()`, `clockSleepUntil(tick)`, `watchdogStart(period_s)` and `watchdogFeed()`, with an `Arduino.h`-free header. The comments point to `_spec/hardware-architecture.md` §19 "The Cycle in Firmware" for the watchdog's configuration and to `_spec/lessons-learned/time-is-counted-in-ticks.md` for the wrap.
   - **The transmitter.** Reduce `firmware/tx/schedule.{h,cpp}` to the deadlines and the transmit offset, built on `clock.h`. Rename the call sites in `firmware/tx/cycle.cpp`, `firmware/tx/main.cpp` and `test/test_cycle/test_cycle.cpp`.
   - **The fakes.** Split `test/fakes/fake_schedule.cpp` into `fake_clock.cpp` (clock and watchdog) and `fake_schedule.cpp` (deadlines), and update `fakes.h`.

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "cc1101.h"
+#include "clock.h"
 #include "schedule.h"
 #include "sht45.h"
 
@@ -23,18 +24,20 @@
 //   T  scheduleWaitTransmit()    S  cc1101Send()       F  watchdogFeed()
 extern std::string fake_log;
 
-// --- Clock and watchdog (fake_schedule.cpp) ---------------------------------
+// --- Clock and watchdog (fake_clock.cpp) -------------------------------------
 
 void  fakeClockSet(Ticks now);
 void  fakeClockAdvance(Ticks ticks);
 
 struct FakeWatchdog {
     bool     started;
-    uint32_t interval_s;
+    uint32_t period_s;
     uint32_t feeds;
     Ticks    fed_at;  // the clock at the last feed
 };
 extern FakeWatchdog fake_watchdog;
+
+// The transmitter's deadlines (fake_schedule.cpp) run on the same clock.
 
 // --- Radio (fake_cc1101.cpp) -------------------------------------------------
 
@@ -72,7 +75,8 @@ extern FakePack fake_pack;
 
 // --- All of them ---------------------------------------------------------------
 
-// The clock's and the watchdog's part of fakesReset().
+// The clock's and the watchdog's part of fakesReset(), and the deadlines'.
+void fakeClockReset();
 void fakeScheduleReset();
 
 // Put every fake back to its default: the clock at 0, an empty log, a sensor

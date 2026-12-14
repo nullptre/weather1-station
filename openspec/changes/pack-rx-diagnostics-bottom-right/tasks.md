@@ -130,7 +130,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
   says, each with a one-line comment in the header beside `epaperFillRect()`.
 
   Verify: `pio run -e rx`, `-e tx` and `-e experiments-rx` build.
-- [ ] 4.2 In `firmware/rx/display.cpp`, lay the table and the counters out up from the
+- [x] 4.2 In `firmware/rx/display.cpp`, lay the table and the counters out up from the
   bottom, as design.md's "The layout is computed up from the bottom" says:
   - `COUNTERS_Y` is derived from `EPAPER_HEIGHT`, `MARGIN_X` and `FONT_HEIGHT`.
   - The header's y comes from `text.rows`. `TABLE_Y`, `RULE_Y` and the rule's

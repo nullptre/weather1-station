@@ -5,10 +5,10 @@
 #include "font.h"
 #include "telemetry.h"
 
-// The receiver's panel, drawn from the scene's strings: the large reading, a
-// rule, the diagnostics table and the counters line. What it shows and why:
+// The receiver's panel, drawn from the scene's strings: the large reading, the
+// diagnostics table and the counters line. What it shows and why:
 // _spec/receiver-display.md. Every string is composed and tested in scene.cpp;
-// this file only places them, so how the result looks is a bench check.
+// this file only places them.
 
 static_assert(SCENE_DEGREE_SIGN == FONT_DEGREE_SIGN,
               "scene.h's degree sign must match font.h's");
@@ -23,13 +23,26 @@ static_assert(2 * MARGIN_X + SCENE_COLUMNS * FONT_WIDTH <= EPAPER_WIDTH,
 static const uint16_t LEADING = 6;
 static const uint16_t PITCH   = FONT_HEIGHT + LEADING;
 
-// The top edge of each part.
+// Each piece of text sits on a blank box this far past it.
+static const uint16_t BOX_MARGIN = 4;
+
+// The reading sits at the top; the table and the counters at the bottom, laid
+// out up from it: _spec/receiver-display.md, "The Diagnostics Table". The
+// counters' last ink row, the cell's row 14, is MARGIN_X above the bottom edge.
 static const uint16_t READING_Y  = 20;
-static const uint16_t RULE_Y     = READING_Y + DIGITS_HEIGHT + 18;
-static const uint16_t TABLE_Y    = RULE_Y + 2 + 14;
-static const uint16_t COUNTERS_Y = TABLE_Y + (UNIT_COUNT + 2) * PITCH + LEADING;
-static_assert(COUNTERS_Y + FONT_HEIGHT <= EPAPER_HEIGHT,
-              "the counters line must fit below a table with every unit built");
+static const uint16_t COUNTERS_Y = EPAPER_HEIGHT - MARGIN_X - (FONT_HEIGHT - 1);
+
+// The table's header, for a table of `rows` rows: one PITCH between its lines,
+// and PITCH + LEADING from its last row to the counters.
+static constexpr int tableY(int rows) {
+    return COUNTERS_Y - LEADING - (rows + 1) * PITCH;
+}
+
+// With every unit built, the table grows up to this far below the reading.
+static const uint16_t READING_BOX_BOTTOM = READING_Y + DIGITS_HEIGHT + BOX_MARGIN;
+static const uint16_t TABLE_MIN_GAP      = 14;
+static_assert(tableY(UNIT_COUNT + 1) - BOX_MARGIN >= READING_BOX_BOTTOM + TABLE_MIN_GAP,
+              "with every unit built, the table's box must stay TABLE_MIN_GAP below the reading's");
 
 // The reading row: digits in FONT_DIGITS, units in FONT_UNITS drawn at the
 // same y, which top-aligns them (font.h). Why this size and shape:
@@ -79,9 +92,7 @@ bool displayShow(const SceneInput &input) {
     drawReading(MARGIN_X, TEMPERATURE_CHARS, text.temperature, DEGREES_C);
     drawReading(HUMIDITY_X, HUMIDITY_CHARS, text.humidity, "%");
 
-    epaperFillRect(MARGIN_X, RULE_Y, EPAPER_WIDTH - 2 * MARGIN_X, 2);
-
-    uint16_t y = TABLE_Y;
+    uint16_t y = tableY(text.rows);
     epaperDrawText(MARGIN_X, y, text.header, FONT_TEXT);
     for (uint8_t r = 0; r < text.rows; r++) {
         y += PITCH;

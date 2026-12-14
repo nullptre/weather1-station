@@ -3,8 +3,9 @@
 ## Purpose
 
 What the receiver's e-paper panel shows and when it refreshes: the one transmitter whose
-reading is drawn large and how it is chosen, the diagnostics table beneath it, and the
-refresh rules that keep the panel alive and out of the radio's way. Its reasoning is in
+reading is drawn large, how it is chosen and how large it is drawn, the diagnostics table
+beneath it, the refresh rules that keep the panel alive and out of the radio's way, and
+the background that alternates from one refresh to the next. Its reasoning is in
 `_spec/receiver-display.md` and `_spec/hardware-architecture.md` §11, §12 and §20.
 
 ## Requirements

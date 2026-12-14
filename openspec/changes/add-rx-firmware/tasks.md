@@ -132,7 +132,7 @@ own.
   - both are tracked;
   - at least one crossing, about every 15 minutes, logs a merged listen in which both packets are accepted;
   - the large row shows the unit reading the lower temperature, and its row carries the marker.
-- [ ] 8.6 Bench: with a temporary, uncommitted hang added after a few steps, verify the receiver resets within two refresh periods (360 s at the bench interval) and its next boot log gives the reset reason as the watchdog.
+- [x] 8.6 Bench: with a temporary, uncommitted hang added after a few steps, verify the receiver resets within two refresh periods (360 s at the bench interval) and its next boot log gives the reset reason as the watchdog.
 - [ ] 8.7 Bench: on the receiver's pack with USB disconnected, measure the current drawn between windows. Verify that, less the regulator's own quiescent current, it is within the 4.38 µA idle figure of `_spec/hardware-architecture.md` §16.3, and add the figure to 8.2's measurement log with its conditions.
 
 ## Workflow follow-up

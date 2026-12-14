@@ -83,7 +83,7 @@ Its first commit holds these planning artifacts, as the earlier changes' did.
   - The `.` ink starts 3 px from its cell's left edge.
   - `pio run -e rx`, `-e experiments-rx` and `-e tx` build, and `pio test -e native`
     passes.
-- [ ] 2.3 In the job's tmp directory, render a 1:1 preview PNG of the reading row from the
+- [x] 2.3 In the job's tmp directory, render a 1:1 preview PNG of the reading row from the
   generated bitmaps, with display.cpp's arithmetic. Render `-45.0°C` with `100%`, and
   ` -2.2°C` with ` 46%`.
 
@@ -96,7 +96,7 @@ Its first commit holds these planning artifacts, as the earlier changes' did.
 
 ## 3. The panel
 
-- [ ] 3.1 In `firmware/rx/display.cpp`, lay out the reading row from `FONT_DIGITS` and
+- [x] 3.1 In `firmware/rx/display.cpp`, lay out the reading row from `FONT_DIGITS` and
   `FONT_UNITS`, as design.md's "The fit and the layout as compile-time constants" says:
   - `HUMIDITY_X` is derived from `DIGITS_WIDTH` and `UNITS_WIDTH`.
   - A named 12 px minimum gap gets its `static_assert`.

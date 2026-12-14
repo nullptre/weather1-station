@@ -16,9 +16,9 @@ Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
 Each table column SHALL be as wide as the widest value it can show, with one space before it: 4 characters for the voltage and the dBm value, 8 for the packet number and the uptime, 5 for the age and the temperature. The table's lines SHALL share one left edge, placed so that a marked row at those widths ends at the right margin.
 Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
 
-#### Scenario: The widest row
-- **WHEN** a marked transmitter row shows 7.20 V, −138 dBm, packet 99999999, age `999 d` and −45.0 °C
-- **THEN** the row reads `TX0 7.20 -138 99999999 999 d -45.0 <` and ends at the right margin
+#### Scenario: The widest rows
+- **WHEN** both transmitters show 7.20 V, −138 dBm, packet 99999999 and −45.0 °C, TX0 is shown large, heard 0 s ago, and TX1 was heard 999 days ago
+- **THEN** the rows read `TX0 7.20 -138 99999999   0 s -45.0 <`, ending at the right margin, and `TX1 7.20 -138 99999999 999 d -45.0`
 
 #### Scenario: A typical row
 - **WHEN** a marked transmitter row shows 4.09 V, −62 dBm, packet 1117, age `1 s` and −1.4 °C

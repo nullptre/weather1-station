@@ -546,8 +546,7 @@ bool epaperShow(bool inverted) {
 // safety one: ~8 mA for the couple of seconds the panel is driven, about
 // 6.7 uAh per full refresh. At one refresh every 180 s that averages ~134 uA —
 // far and away the largest consumer in a receiver that otherwise idles at
-// ~4.5 uA. The finished firmware refreshes on a five-minute cadence and skips
-// redraws that would produce an identical scene
-// (_spec/hardware-architecture.md section 11); this experiment deliberately
-// refreshes as often as the panel allows, because watching it change is the
-// point.
+// ~4.5 uA. The receiver refreshes once per cycle interval, five minutes in
+// service (_spec/receiver-display.md, "When the Panel Refreshes");
+// experiments-rx deliberately refreshes as often as the panel allows, because
+// watching it change is the point.

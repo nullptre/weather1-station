@@ -121,7 +121,7 @@ Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
 - **THEN** the missed count shown at the next refresh is one higher
 
 ### Requirement: One refresh per refresh period
-The panel SHALL be refreshed once per refresh period, which is the cycle interval or 180 s, whichever is longer. It SHALL never be refreshed sooner than 180 s after the previous refresh or after boot.
+The panel SHALL be refreshed once per refresh period, which is 300 s whatever the cycle interval. It SHALL never be refreshed sooner than 180 s after the previous refresh or after boot.
 Reasoning: `_spec/hardware-architecture.md` §11 — "Mandatory Panel-Handling Rules"; `_spec/receiver-display.md` — "When the Panel Refreshes"
 
 #### Scenario: Nothing heard all day
@@ -130,7 +130,7 @@ Reasoning: `_spec/hardware-architecture.md` §11 — "Mandatory Panel-Handling R
 
 #### Scenario: The bench interval
 - **WHEN** the cycle interval is 30 s
-- **THEN** the panel is refreshed every 180 s
+- **THEN** the panel is refreshed every 300 s
 
 ### Requirement: A refresh waits for a gap
 A refresh SHALL start only when no listen is due to begin within the next 5 s, and never while a search is running. A refresh that cannot start SHALL wait for the next such gap.

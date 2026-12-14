@@ -3,7 +3,6 @@
 #include <vector>
 
 #include "fakes.h"
-#include "interval.h"
 #include "packet.h"
 #include "receiver.h"
 #include "tracker.h"
@@ -42,7 +41,7 @@ static Ticks intervalOf(uint8_t unit) {
 }
 
 // What main.cpp does once the drivers are up.
-static void boot(Ticks at = B, uint32_t period_s = receiverRefreshPeriodS(CYCLE_INTERVAL_S)) {
+static void boot(Ticks at = B, uint32_t period_s = RECEIVER_REFRESH_PERIOD_S) {
     fakeClockSet(at);
     watchdogStart(period_s);
     receiverBegin(period_s);
@@ -245,7 +244,7 @@ static void test_a_sequence_drop_is_reported_as_a_reboot_with_its_reset_reason()
 
 static void test_a_refresh_due_2_s_before_a_window_starts_after_it() {
     boot();
-    const Ticks R            = B + receiverRefreshPeriodS(CYCLE_INTERVAL_S) * S;
+    const Ticks R            = B + RECEIVER_REFRESH_PERIOD_S * S;
     const Ticks window_start = R + 2 * S;
     const Ticks p0           = window_start + G;
     const uint32_t back      = (p0 - B) / I0;  // whole intervals back into the boot search
@@ -294,12 +293,6 @@ static void test_an_overdue_refresh_still_waits_for_a_gap() {
 
 // --- One refresh per refresh period --------------------------------------------
 
-static void test_the_refresh_period_is_the_interval_or_the_panels_minimum() {
-    TEST_ASSERT_EQUAL_UINT32(180, receiverRefreshPeriodS(30));
-    TEST_ASSERT_EQUAL_UINT32(180, receiverRefreshPeriodS(180));
-    TEST_ASSERT_EQUAL_UINT32(300, receiverRefreshPeriodS(300));
-}
-
 // Both units on the air throughout: refreshes one period apart, from the end of
 // one to the start of the next, give or take the wait for a gap; the first
 // a full period after boot; and every packet heard.
@@ -335,17 +328,13 @@ static void checkRefreshesEvery(uint32_t period_s) {
     TEST_ASSERT_EQUAL_UINT32(sent, last.input.heard);
 }
 
-static void test_refreshes_every_180_s_at_the_bench_interval() {
-    checkRefreshesEvery(receiverRefreshPeriodS(30));
-}
-
-static void test_refreshes_every_300_s_at_300_s() {
-    checkRefreshesEvery(receiverRefreshPeriodS(300));
+static void test_refreshes_once_per_refresh_period() {
+    checkRefreshesEvery(RECEIVER_REFRESH_PERIOD_S);
 }
 
 static void test_a_missed_window_shows_at_the_next_refresh() {
     bootTracking(3000, 10000);
-    const Ticks until = B + receiverRefreshPeriodS(CYCLE_INTERVAL_S) * S + 20 * S;
+    const Ticks until = B + RECEIVER_REFRESH_PERIOD_S * S + 20 * S;
     transmits(0, 3000 + 2 * I0, until / I0 + 2, 2);  // packet 1 is lost
     transmits(1, 10000 + I1, until / I1 + 2, 1);
     runUntil(until);
@@ -355,7 +344,7 @@ static void test_a_missed_window_shows_at_the_next_refresh() {
 }
 
 static void test_refreshes_continue_through_24_h_with_nothing_heard() {
-    const uint32_t period_s = receiverRefreshPeriodS(CYCLE_INTERVAL_S);
+    const uint32_t period_s = RECEIVER_REFRESH_PERIOD_S;
     boot();
     runUntil(B + 24 * 3600 * S);
 
@@ -374,7 +363,7 @@ static void test_refreshes_continue_through_24_h_with_nothing_heard() {
 // Searches run their full length and every refresh runs to the panel's 20 s
 // timeout, and still the watchdog is fed within two refresh periods.
 static void test_the_watchdog_is_fed_within_two_refresh_periods() {
-    const uint32_t period_s = receiverRefreshPeriodS(CYCLE_INTERVAL_S);
+    const uint32_t period_s = RECEIVER_REFRESH_PERIOD_S;
     fake_display.duration = 20 * S;
     boot();
     runUntil(B + 6 * 3600 * S);
@@ -412,9 +401,7 @@ int main() {
     RUN_TEST(test_a_refresh_due_2_s_before_a_window_starts_after_it);
     RUN_TEST(test_a_refresh_due_during_a_search_starts_after_it);
     RUN_TEST(test_an_overdue_refresh_still_waits_for_a_gap);
-    RUN_TEST(test_the_refresh_period_is_the_interval_or_the_panels_minimum);
-    RUN_TEST(test_refreshes_every_180_s_at_the_bench_interval);
-    RUN_TEST(test_refreshes_every_300_s_at_300_s);
+    RUN_TEST(test_refreshes_once_per_refresh_period);
     RUN_TEST(test_a_missed_window_shows_at_the_next_refresh);
     RUN_TEST(test_refreshes_continue_through_24_h_with_nothing_heard);
     RUN_TEST(test_the_watchdog_is_fed_within_two_refresh_periods);

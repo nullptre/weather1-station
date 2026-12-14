@@ -6,10 +6,6 @@
 
 FakeDisplay fake_display;
 
-uint32_t displayMinRefreshS() {
-    return fake_display.min_refresh_s;
-}
-
 bool displayShow(const SceneInput &input) {
     FakeRefresh r = {};
     r.start = clockNow();

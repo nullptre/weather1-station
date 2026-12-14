@@ -108,10 +108,6 @@ static uint32_t rngSeed() {
 // Flips on every refresh the panel takes: _spec/receiver-display.md, "The Background Alternates".
 static bool inverted = false;
 
-uint32_t displayMinRefreshS() {
-    return EPAPER_MIN_REFRESH_MS / 1000;
-}
-
 bool displayShow(const SceneInput &input) {
     SceneInput in = input;
     in.rail_mv    = readVddMillivolts();

@@ -41,7 +41,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 2. The refresh period
 
-- [ ] 2.1 Make the period a receiver constant, as design.md describes:
+- [x] 2.1 Make the period a receiver constant, as design.md describes:
   - **`firmware/rx/receiver.h`** gains `RECEIVER_REFRESH_PERIOD_S = 300`. Its one-line
     comment points to `_spec/receiver-display.md`, "When the Panel Refreshes".
   - **`receiverRefreshPeriodS()`** goes from `receiver.h` and `receiver.cpp`.

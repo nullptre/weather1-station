@@ -18,6 +18,10 @@
 // the host tests run it unchanged against fakes
 // (_spec/hardware-architecture.md §21).
 
+// How often the panel refreshes, in seconds, whatever the cycle interval
+// (_spec/receiver-display.md, "When the Panel Refreshes").
+static const uint32_t RECEIVER_REFRESH_PERIOD_S = 300;
+
 // A refresh starts only when no listen begins within this long
 // (_spec/receiver-display.md, "When the Panel Refreshes").
 static const Ticks RECEIVER_REFRESH_GAP = 5 * TICKS_PER_SECOND;
@@ -59,10 +63,6 @@ struct ReceiverReport {
     Ticks refresh_end;
     bool  refresh_ok;
 };
-
-// The refresh period for a cycle interval: the interval, or the panel's
-// minimum if that is longer.
-uint32_t receiverRefreshPeriodS(uint32_t cycle_interval_s);
 
 // Start from now: every built unit searched at once, the first refresh one
 // refresh period away, the counters and the uptime at zero. Call once, at boot,

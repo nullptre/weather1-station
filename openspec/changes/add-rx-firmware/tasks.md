@@ -72,7 +72,7 @@ own.
 
 ## 5. Scene
 
-- [ ] 5.1 Write `firmware/rx/scene.{h,cpp}` per design.md "The panel".
+- [x] 5.1 Write `firmware/rx/scene.{h,cpp}` per design.md "The panel".
   - **The module.** Pure. It covers:
     - the selection: candidates, freshness, the tie;
     - the placeholders;

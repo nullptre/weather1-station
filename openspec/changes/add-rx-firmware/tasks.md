@@ -54,7 +54,7 @@ own.
 
 ## 4. Tracker
 
-- [ ] 4.1 Write `firmware/rx/tracker.{h,cpp}` per design.md "Unit states and the tracker".
+- [x] 4.1 Write `firmware/rx/tracker.{h,cpp}` per design.md "Unit states and the tracker".
   - **The module.** Pure, with `stdint.h` only. Constants in `tracker.h`, their comments pointing to `_spec/arrival-tracking.md` "The First Tracker".
   - **The build.** Add `+<rx/tracker.cpp>` and `-I firmware/rx` to `[env:native]`.
   - **`test/test_tracker`** covers every `rx-cycle` scenario the tracker decides:

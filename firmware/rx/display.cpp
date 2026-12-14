@@ -1,0 +1,82 @@
+#include <Arduino.h>
+
+#include "display.h"
+#include "epaper.h"
+#include "font.h"
+#include "telemetry.h"
+
+// The receiver's panel, drawn from the scene's strings: the large reading, a
+// rule, the diagnostics table and the counters line. What it shows and why:
+// _spec/receiver-display.md. Every string is composed and tested in scene.cpp;
+// this file only places them, so how the result looks is a bench check.
+
+static_assert(SCENE_DEGREE_SIGN == FONT_DEGREE_SIGN,
+              "scene.h's degree sign must match font.h's");
+
+// 42 text columns across 400 px, 11 px left over each side.
+static const uint16_t MARGIN_X = 11;
+static_assert(2 * MARGIN_X + SCENE_COLUMNS * FONT_WIDTH <= EPAPER_WIDTH,
+              "the scene's lines must fit between the margins");
+
+// The text font's cell is 16 rows, its ink rows 1..14, so 6 px of leading
+// leaves 8 px clear between one line's ink and the next.
+static const uint16_t LEADING = 6;
+static const uint16_t PITCH   = FONT_HEIGHT + LEADING;
+
+// The top edge of each part.
+static const uint16_t READING_Y  = 20;
+static const uint16_t RULE_Y     = READING_Y + READING_HEIGHT + 18;
+static const uint16_t TABLE_Y    = RULE_Y + 2 + 14;
+static const uint16_t COUNTERS_Y = TABLE_Y + (UNIT_COUNT + 2) * PITCH + LEADING;
+static_assert(COUNTERS_Y + FONT_HEIGHT <= EPAPER_HEIGHT,
+              "the counters line must fit below a table with every unit built");
+
+// The reading row, laid out as in experiments-rx: each value right-aligned in
+// its field, so the digits hold still as it changes. A space is not in the
+// reading font and advances one digit cell. The temperature's field holds
+// "-45.0", four digit cells and the point's narrow advance; the humidity's
+// three digit cells, whole percent. Each unit follows its value 4 px later, and
+// the humidity is placed so that its unit ends at the right margin.
+static const uint8_t  TEMPERATURE_CHARS = 5;
+static const uint8_t  HUMIDITY_CHARS    = 3;
+static const uint16_t UNIT_GAP          = 4;
+static const uint16_t HUMIDITY_X =
+    EPAPER_WIDTH - MARGIN_X - READING_WIDTH - UNIT_GAP - HUMIDITY_CHARS * READING_WIDTH;
+
+static void drawReading(uint16_t x, uint8_t chars, const char *value, const char *unit) {
+    char field[8];
+    snprintf(field, sizeof(field), "%*s", chars, value);
+    const uint16_t end = epaperDrawText(x, READING_Y, field, FONT_READING);
+    epaperDrawText(end + UNIT_GAP, READING_Y, unit, FONT_READING);
+}
+
+uint32_t displayMinRefreshS() {
+    return EPAPER_MIN_REFRESH_MS / 1000;
+}
+
+bool displayShow(const SceneInput &input) {
+    SceneInput in = input;
+    in.rail_mv    = readVddMillivolts();
+    in.usb        = usbPowered();
+
+    SceneText text;
+    sceneCompose(in, &text);
+
+    epaperClear();
+
+    static const char DEGREES_C[] = {FONT_DEGREE_SIGN, 'C', '\0'};
+    drawReading(MARGIN_X, TEMPERATURE_CHARS, text.temperature, DEGREES_C);
+    drawReading(HUMIDITY_X, HUMIDITY_CHARS, text.humidity, "%");
+
+    epaperFillRect(MARGIN_X, RULE_Y, EPAPER_WIDTH - 2 * MARGIN_X, 2);
+
+    uint16_t y = TABLE_Y;
+    epaperDrawText(MARGIN_X, y, text.header, FONT_TEXT);
+    for (uint8_t r = 0; r < text.rows; r++) {
+        y += PITCH;
+        epaperDrawText(MARGIN_X, y, text.row[r], FONT_TEXT);
+    }
+    epaperDrawText(MARGIN_X, COUNTERS_Y, text.counters, FONT_TEXT);
+
+    return epaperShow();
+}

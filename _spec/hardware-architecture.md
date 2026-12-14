@@ -330,8 +330,8 @@ CC1101 sleep, MCU deep sleep
       | once per unit per cycle -- two windows merge into one
       | when the arrivals fall within a window of each other (§18)
       v
-after the last arrival of the cycle:
-process measurements, update the display if necessary
+once per refresh period, in a gap between windows:
+refresh the display (receiver-display.md)
 ```
 
 The transmitters free-run and never listen, so the receiver is not
@@ -544,7 +544,10 @@ Violating them causes **permanent, unrepairable** panel damage:
     constrains the receive schedule: with every transmitter reporting
     every 5 minutes, the receiver must **coalesce a whole cycle's
     readings into a single refresh**, not refresh once per received
-    packet. This holds for two transmitters and for three.
+    packet. This holds for two transmitters and for three. How the
+    refreshes fit between the radio's windows:
+    [`receiver-display.md`](receiver-display.md), *When the Panel
+    Refreshes*.
 -   **The panel must be refreshed at least once every 24 hours.** The
     firmware needs a forced-refresh watchdog so a static scene cannot
     suppress updates indefinitely.
@@ -1271,30 +1274,31 @@ through the dead air in between. Which is cheaper is one comparison:
 > **Wake separately while one unit's window is narrower than the gap
 > between arrivals. Merge when it is not.**
 
-A ~20-byte packet at 38.4 kbaud is roughly 4 ms of airtime, so a window
-is `2 × guard + 4 ms`. Against three units 50 ms apart the crossover
-therefore sits at a **23 ms guard**, where one window exactly fills one
-gap: `2 × 23 + 4 = 50`.
+A 25-byte outdoor packet at 38.4 kbaud is about 5.2 ms of airtime, so a
+window is `2 × guard + 5.2 ms`. Against three units 50 ms apart the
+crossover therefore sits at a **22.4 ms guard**, where one window exactly
+fills one gap: `2 × 22.4 + 5.2 = 50`.
 
 ``` text
-guard    3 separate windows   one window spanning 100 ms   RX contribution
-------   ------------------   --------------------------   ---------------
- 10 ms          72 ms                    124 ms             3.8 / 6.6 µA
- 23 ms         150 ms                    150 ms             8.0 / 8.0 µA
-100 ms         612 ms                    304 ms            32.6 / 16.2 µA
+guard     3 separate windows   one window spanning 100 ms   RX contribution
+-------   ------------------   --------------------------   ---------------
+ 10 ms           76 ms                    125 ms             4.0 / 6.7 µA
+ 22.4 ms        150 ms                    150 ms             8.0 / 8.0 µA
+100 ms          616 ms                    305 ms            32.8 / 16.3 µA
 ```
 
 Below that line per-unit windows win by more the more units there are;
 above it the coalesced window does. Nothing has to be chosen in advance
 — the receiver computes the cheapest cover for whatever arrival times it
-currently predicts. The panel still refreshes once at the end of the
-cycle rather than per packet (§11), which is unaffected either way.
+currently predicts. The panel still refreshes once per refresh period,
+in a gap between windows, rather than per packet (§11), which is
+unaffected either way.
 
 **So the guard, not the arrival pattern, is what sets the receiver's
 radio cost**, and the guard is set by how well the receiver models each
 transmitter's clock ([`arrival-tracking.md`](arrival-tracking.md)). A
 100 ms guard costs more than the receiver's entire idle budget (§16.3);
-a 10 ms guard costs 3.8 µA. That is where the work is.
+a 10 ms guard costs 4.0 µA. That is where the work is.
 
 ## 19. Transmitter Devices
 
@@ -1605,7 +1609,7 @@ The other three options lost:
 
 The system operates at **433 MHz**. Only the transmitters ever radiate —
 the receiver has no transmit path — so this applies to three devices at
-~4 ms per interval, not to four. Depending on region, the 433 MHz ISM
+~5 ms per interval, not to four. Depending on region, the 433 MHz ISM
 band carries **duty-cycle restrictions** on transmit time. A five-minute
 reporting interval with short packets is almost certainly compliant, but
 **this has not been verified against local regulations** and should be
@@ -1701,7 +1705,8 @@ buttons, everything it shows arrives over the air.
     outdoor transmitters; pressure will come from the indoor
     transmitter once it is built (§19).
 -   **GPIO:** 10 signals into 11 pads, one spare (§12).
--   **User interface:** No physical buttons.
+-   **User interface:** the panel, with no physical buttons; what it
+    shows is in [`receiver-display.md`](receiver-display.md).
 -   **Configuration/calibration:** USB-C.
 -   **Power:** 3 × AA batteries through a wide-input buck-boost
     regulator. Buck-boost is **mandatory** here because the panel cannot

@@ -2,20 +2,12 @@
 
 #include "schedule.h"
 
-static_assert(SCHEDULE_TICKS_PER_SECOND == configTICK_RATE_HZ,
-              "schedule.h's tick rate must match FreeRTOSConfig.h");
-static_assert(sizeof(Ticks) == sizeof(TickType_t),
-              "schedule.h's Ticks must be the width of a FreeRTOS tick");
-
-// The watchdog counts the 32.768 kHz low-frequency clock.
-static const uint32_t WDT_CLOCK_HZ = 32768;
-
 static TickType_t interval = 0;
 static TickType_t anchor   = 0;      // the deadline most recently returned
 static bool       started  = false;  // has scheduleWaitDeadline() returned D(0)?
 
 void scheduleStart(uint32_t interval_s) {
-    interval = interval_s * SCHEDULE_TICKS_PER_SECOND;
+    interval = interval_s * TICKS_PER_SECOND;
     started  = false;
 }
 
@@ -50,22 +42,4 @@ bool scheduleWaitTransmit(Ticks deadline) {
     TickType_t reference = deadline;
     vTaskDelayUntil(&reference, SCHEDULE_TRANSMIT_OFFSET);
     return overrun;
-}
-
-Ticks scheduleNow() {
-    return xTaskGetTickCount();
-}
-
-// SLEEP = Run and HALT = Pause, one reload register, and a timeout of two
-// intervals: CRV + 1 counts of the 32.768 kHz clock.
-void watchdogStart(uint32_t interval_s) {
-    NRF_WDT->CONFIG = (WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos) |
-                      (WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos);
-    NRF_WDT->CRV  = 2 * interval_s * WDT_CLOCK_HZ - 1;
-    NRF_WDT->RREN = WDT_RREN_RR0_Enabled << WDT_RREN_RR0_Pos;
-    NRF_WDT->TASKS_START = 1;
-}
-
-void watchdogFeed() {
-    NRF_WDT->RR[0] = WDT_RR_RR_Reload;
 }

@@ -14,7 +14,7 @@
 
 // The unit UNIT_ID selects, whichever that is, so the tests pass at any index.
 static const uint32_t INTERVAL_S = unitIntervalS(UNIT_ID);
-static const Ticks    INTERVAL   = INTERVAL_S * SCHEDULE_TICKS_PER_SECOND;
+static const Ticks    INTERVAL   = INTERVAL_S * TICKS_PER_SECOND;
 static const Ticks    OFFSET     = SCHEDULE_TRANSMIT_OFFSET;
 
 void setUp() {
@@ -47,18 +47,18 @@ static void test_clock_waits_move_it_to_their_target_unless_passed() {
     scheduleStart(INTERVAL_S);
 
     TEST_ASSERT_EQUAL_UINT32(1000, scheduleWaitDeadline());  // D(0), at once
-    TEST_ASSERT_EQUAL_UINT32(1000, scheduleNow());
+    TEST_ASSERT_EQUAL_UINT32(1000, clockNow());
 
     fakeClockAdvance(10);
     TEST_ASSERT_FALSE(scheduleWaitTransmit(1000));
-    TEST_ASSERT_EQUAL_UINT32(1000 + OFFSET, scheduleNow());
+    TEST_ASSERT_EQUAL_UINT32(1000 + OFFSET, clockNow());
 
     TEST_ASSERT_EQUAL_UINT32(1000 + INTERVAL, scheduleWaitDeadline());
-    TEST_ASSERT_EQUAL_UINT32(1000 + INTERVAL, scheduleNow());
+    TEST_ASSERT_EQUAL_UINT32(1000 + INTERVAL, clockNow());
 
     fakeClockAdvance(OFFSET + 5);
     TEST_ASSERT_TRUE(scheduleWaitTransmit(1000 + INTERVAL));
-    TEST_ASSERT_EQUAL_UINT32(1000 + INTERVAL + OFFSET + 5, scheduleNow());
+    TEST_ASSERT_EQUAL_UINT32(1000 + INTERVAL + OFFSET + 5, clockNow());
 }
 
 static void test_clock_deadlines_step_by_one_interval_across_the_wrap() {
@@ -70,7 +70,7 @@ static void test_clock_deadlines_step_by_one_interval_across_the_wrap() {
     TEST_ASSERT_EQUAL_UINT32(0xFFFFFF00, d0);
     TEST_ASSERT_EQUAL_UINT32(INTERVAL, (Ticks)(d1 - d0));
     TEST_ASSERT_EQUAL_UINT32(INTERVAL - 0x100, d1);  // wrapped past zero
-    TEST_ASSERT_EQUAL_UINT32(d1, scheduleNow());
+    TEST_ASSERT_EQUAL_UINT32(d1, clockNow());
 }
 
 // --- Absolute wake deadlines -------------------------------------------------
@@ -295,7 +295,7 @@ static void test_the_sequence_restarts_at_0_after_a_reboot() {
 static void test_the_watchdog_is_fed_after_every_send_whatever_it_returned() {
     boot();
     TEST_ASSERT_TRUE(fake_watchdog.started);
-    TEST_ASSERT_EQUAL_UINT32(INTERVAL_S, fake_watchdog.interval_s);
+    TEST_ASSERT_EQUAL_UINT32(INTERVAL_S, fake_watchdog.period_s);
 
     fake_radio.duration = 6;
     const Cc1101SendResult results[] = {CC1101_SEND_OK, CC1101_SEND_NO_WAKE,
@@ -317,7 +317,7 @@ static void test_the_unit_index_is_the_unit_id_on_the_air_and_sets_the_interval(
     const CycleReport first  = cycleRun();
     TEST_ASSERT_EQUAL_UINT8(UNIT_ID, fake_radio.payload[1]);  // the unit ID byte on the air
     const CycleReport second = cycleRun();
-    TEST_ASSERT_EQUAL_UINT32((CYCLE_INTERVAL_S + UNIT_ID) * SCHEDULE_TICKS_PER_SECOND,
+    TEST_ASSERT_EQUAL_UINT32((CYCLE_INTERVAL_S + UNIT_ID) * TICKS_PER_SECOND,
                              (Ticks)(second.deadline - first.deadline));
 }
 

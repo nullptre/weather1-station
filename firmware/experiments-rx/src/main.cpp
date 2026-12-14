@@ -4,6 +4,7 @@
 
 #include "telemetry.h"  // on-board voltage / temperature / reset-reason readings
 #include "cc1101.h"     // 433 MHz radio: one receive window per cycle, then SLEEP
+#include "clock.h"      // the tick count the window's end is given in
 #include "epaper.h"     // Waveshare 4.2-inch panel: the receiver's whole UI
 #include "font.h"       // the text and reading fonts the scene is drawn in
 #include "flash.h"      // on-board QSPI flash: deep power-down across the sleep
@@ -468,8 +469,14 @@ void loop() {
     // power-down state for the rest of the cycle, on every path, including the
     // failure ones.
     Cc1101Rx rx;
-    if (cc1101ReceiveWindow(cycle, RX_WINDOW_MS, &rx)) {
+    const Ticks until = clockNow() + RX_WINDOW_MS * TICKS_PER_SECOND / 1000;
+    if (cc1101ReceiveWindow(until, &rx)) {
+        cc1101PrintRx(cycle, rx);
         recordWindow(cycle, rx);
+    } else {
+        Serial.printf("cycle %lu: no receive window: %s\n", (unsigned long)cycle,
+                      cc1101Present() ? "CC1101 did not wake (SO stayed high)"
+                                      : "no radio");
     }
 
     // Redraw the panel if 180 s have passed since the last refresh; otherwise

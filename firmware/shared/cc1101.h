@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "clock.h"
+
 // CC1101 433 MHz transceiver. Transmitters and receivers give the radio the
 // same pads — SPI on D8/D9/D10, CSN on D7, GDO0 on D6, GDO2 on D2 — so one
 // driver serves both (_spec/transmitter-wiring.md, _spec/receiver-wiring.md).
@@ -67,6 +69,9 @@ const char *cc1101SendResultText(Cc1101SendResult result);
 // not a packet arrived: on a quiet channel the noise floor is the only reading,
 // and it is the useful one.
 struct Cc1101Rx {
+    bool     sync;        // GDO0 rose: a sync word arrived
+    Ticks    sync_tick;   // when it did, the packet's arrival time; valid with sync
+    bool     ended;       // GDO0 fell again: the packet finished
     bool     packet;      // a packet arrived and was read out of the FIFO
     bool     crc_ok;      // its CRC passed — the chip checks it, we only report
     uint8_t  length;      // payload bytes, excluding the length byte
@@ -78,19 +83,25 @@ struct Cc1101Rx {
     uint32_t listened_ms; // how long the receiver was actually armed
     uint8_t  marcstate;   // radio state when the window closed
     bool     overflow;    // the RX FIFO overflowed during the window
+    bool     asleep;      // the radio reached IDLE and was sent to SLEEP after it
 };
 
-// Wake the radio, listen on 433.92 MHz for window_ms, read out whatever
-// arrived, and put the chip straight back to SLEEP. Prints one line of
-// diagnostics. Fills *out in every case, including the failures.
+// Wake the radio, listen on 433.92 MHz until the tick `until` or the first sync
+// word of any packet, read out whatever arrived, and put the chip straight back
+// to SLEEP. A packet whose sync word arrives before `until` is read to its end
+// even if that runs past it. Prints nothing, so it can run inside a listen.
+// Fills *out in every case, including the failures.
 //
 // Returns false if the radio is absent or never woke — the window did not
 // happen, and nothing in *out means anything. A window that opened and heard
 // nothing returns true: silence is a result.
 //
 // Polls GDO0 for the whole window, which costs full CPU current (~5 mA) for its
-// duration. Fine for an experiment; a finished receiver sleeps on this pin's
-// interrupt instead (_spec/hardware-architecture.md §6, "GDO0 and GDO2").
-bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out);
+// duration: _spec/arrival-tracking.md, "The First Tracker".
+bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out);
+
+// One line describing a window that cc1101ReceiveWindow() returned true for,
+// for a log.
+void cc1101PrintRx(uint32_t cycle, const Cc1101Rx &rx);
 
 #endif  // CC1101_H

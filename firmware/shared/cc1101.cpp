@@ -59,7 +59,7 @@ static const uint8_t MARCSTATE_RXFIFO_OVERFLOW = 0x11;
 // Registers 0x00..0x2E in address order, so the table index *is* the address.
 // 433.92 MHz, GFSK, 38.4 kBaud, 20.6 kHz deviation, 101.5 kHz channel filter —
 // the SmartRF Studio starting point for this band, and the bitrate
-// hardware-architecture.md section 18 assumes when it works out a ~4 ms packet.
+// hardware-architecture.md section 18 assumes when it works out a ~5.2 ms packet.
 //
 // The entries this firmware actually depends on, rather than inherits:
 //
@@ -375,7 +375,7 @@ static bool radioSleep() {
     return true;
 }
 
-// For the callers that print anyway: boot and the receive window.
+// For the caller that prints anyway: boot.
 static void radioSleepOrWarn() {
     if (!radioSleep()) {
         Serial.println("CC1101: WARNING — did not reach IDLE, SPWD may be "
@@ -557,12 +557,15 @@ const char *cc1101SendResultText(Cc1101SendResult result) {
     return "unknown result";
 }
 
-bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
+// The longest packet this configuration allows is PKTLEN 61 bytes plus a
+// length byte and two CRC bytes, about 13 ms at 38.4 kBaud; 52 ticks is
+// 50.8 ms.
+static const Ticks PACKET_END_TICKS = 52;
+
+bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out) {
     memset(out, 0, sizeof(*out));
 
     if (!present) {
-        Serial.printf("cycle %lu: no radio, skipping receive window\n",
-                      (unsigned long)cycle);
         return false;
     }
 
@@ -571,8 +574,6 @@ bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
     // Same wake as the transmit path: CSN low plus the SO handshake, with the
     // longer budget the crystal start-up needs out of SLEEP.
     if (!selectAndWaitReady(10000)) {
-        Serial.printf("cycle %lu: CC1101 did not wake (SO stayed high)\n",
-                      (unsigned long)cycle);
         busEnd();
         return false;
     }
@@ -583,17 +584,22 @@ bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
     strobe(CC1101_SIDLE);
     strobe(CC1101_SFRX);
 
-    const uint32_t start = millis();
+    const Ticks start = clockNow();
     strobe(CC1101_SRX);
 
     // GDO0 rises on a received sync word exactly as it does on a transmitted
     // one — IOCFG0 = 0x06 covers both directions — and falls at the end of the
     // packet. So the window is a poll of one pin, and the packet is complete
     // before anything is read out of the FIFO.
-    bool sync = false;
-    while (millis() - start < window_ms) {
+    //
+    // Both waits count RTC ticks, never millis(): the end is an absolute tick,
+    // compared by signed difference so that it holds across the wrap, and the
+    // tick at which GDO0 rises is the packet's arrival time
+    // (_spec/lessons-learned/time-is-counted-in-ticks.md).
+    while ((int32_t)(until - clockNow()) > 0) {
         if (digitalRead(PIN_CC1101_GDO0) == HIGH) {
-            sync = true;
+            out->sync      = true;
+            out->sync_tick = clockNow();
             break;
         }
     }
@@ -603,25 +609,22 @@ bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
     // reading while the radio is still writing returns bytes that were never
     // received. A window that sees the sync word but never the falling edge
     // therefore reads nothing at all and says so.
-    bool completed = false;
-    if (sync) {
-        // The longest packet this configuration allows is PKTLEN 61 bytes plus
-        // a length byte and two CRC bytes, about 13 ms at 38.4 kBaud.
-        const uint32_t packet_start = millis();
-        while (millis() - packet_start <= 50) {
+    if (out->sync) {
+        while ((Ticks)(clockNow() - out->sync_tick) <= PACKET_END_TICKS) {
             if (digitalRead(PIN_CC1101_GDO0) == LOW) {
-                completed = true;
+                out->ended = true;
                 break;
             }
         }
     }
-    out->listened_ms = millis() - start;
+    out->listened_ms = (uint32_t)((uint64_t)(Ticks)(clockNow() - start) * 1000 /
+                                  TICKS_PER_SECOND);
 
     // RXOFF_MODE parks the chip in IDLE once a packet is in, so this reads RX
     // when the window was silent and IDLE when it was not.
     out->marcstate = readStatusReg(CC1101_MARCSTATE);
 
-    if (completed) {
+    if (out->ended) {
         const uint8_t rxbytes = readStatusReg(CC1101_RXBYTES);
         out->overflow = (rxbytes & 0x80) != 0 ||
                         out->marcstate == MARCSTATE_RXFIFO_OVERFLOW;
@@ -669,33 +672,40 @@ bool cc1101ReceiveWindow(uint32_t cycle, uint32_t window_ms, Cc1101Rx *out) {
     // overflow — the one state that persists until the FIFO is flushed.
     strobe(CC1101_SIDLE);
     strobe(CC1101_SFRX);
-    radioSleepOrWarn();
+    out->asleep = radioSleep();
     busEnd();
+    return true;
+}
 
+void cc1101PrintRx(uint32_t cycle, const Cc1101Rx &rx) {
     Serial.printf("cycle %lu: CC1101 listened %lu ms, ",
-                  (unsigned long)cycle, (unsigned long)out->listened_ms);
-    if (out->packet) {
+                  (unsigned long)cycle, (unsigned long)rx.listened_ms);
+    if (rx.packet) {
         Serial.printf("heard %u B, CRC %s, RSSI %d dBm, LQI %u",
-                      out->length, out->crc_ok ? "ok" : "FAILED",
-                      out->rssi_dbm, out->lqi);
-    } else if (sync && !completed) {
+                      rx.length, rx.crc_ok ? "ok" : "FAILED",
+                      rx.rssi_dbm, rx.lqi);
+    } else if (rx.sync && !rx.ended) {
         Serial.print("sync word but the packet never ended");
-    } else if (sync) {
+    } else if (rx.sync) {
         Serial.print("sync word but nothing readable in the FIFO");
     } else {
         Serial.print("nothing");
     }
-    if (out->noise_valid) {
-        Serial.printf(", noise %d dBm", out->noise_dbm);
+    if (rx.sync) {
+        Serial.printf(", sync at tick %lu", (unsigned long)rx.sync_tick);
     }
-    Serial.printf(", MARCSTATE 0x%02X%s, radio in SLEEP",
-                  out->marcstate, out->overflow ? ", RX FIFO OVERFLOWED" : "");
-    for (uint8_t i = 0; i < out->length; i++) {
-        Serial.printf(" %02X", out->payload[i]);
+    if (rx.noise_valid) {
+        Serial.printf(", noise %d dBm", rx.noise_dbm);
+    }
+    Serial.printf(", MARCSTATE 0x%02X%s, %s",
+                  rx.marcstate, rx.overflow ? ", RX FIFO OVERFLOWED" : "",
+                  rx.asleep ? "radio in SLEEP"
+                            : "WARNING: did not reach IDLE, SPWD may be ignored "
+                              "and the radio left at ~1.7 mA");
+    for (uint8_t i = 0; i < rx.length; i++) {
+        Serial.printf(" %02X", rx.payload[i]);
     }
     Serial.println();
-
-    return true;
 }
 
 // Measuring what the radio costs at idle: the CC1101's own SLEEP current is

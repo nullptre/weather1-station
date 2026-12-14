@@ -38,6 +38,10 @@
 static const uint16_t EPAPER_WIDTH  = 400;
 static const uint16_t EPAPER_HEIGHT = 300;
 
+// The manufacturer's minimum interval between refreshes, which epaperShow()
+// enforces. Public so that a caller scheduling refreshes never restates it.
+static const uint32_t EPAPER_MIN_REFRESH_MS = 180000;
+
 // Reset the panel, run the SSD1683 initialisation and check that it answers,
 // then put it back to sleep and park it. Prints what it found.
 //

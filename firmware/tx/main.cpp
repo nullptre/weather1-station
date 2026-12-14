@@ -2,6 +2,7 @@
 #include <Adafruit_TinyUSB.h>
 
 #include "cc1101.h"
+#include "clock.h"
 #include "convert.h"
 #include "cycle.h"
 #include "flash.h"

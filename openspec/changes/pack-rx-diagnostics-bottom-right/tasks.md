@@ -14,7 +14,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
 
 ## 1. Reasoning in `_spec/`
 
-- [ ] 1.1 In `_spec/receiver-display.md`, extend "The Diagnostics Table". It says:
+- [x] 1.1 In `_spec/receiver-display.md`, extend "The Diagnostics Table". It says:
   - **Where it sits, by the user's choice of 2026-12-14.** The table and the counters sit
     at the bottom, packed against the right margin. The space under the reading is left
     for data a later change adds, in a box of its own. That space is 79 px tall with
@@ -36,7 +36,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
   - `grep -n "The Diagnostics Table" _spec/receiver-display.md` finds the heading the
     spec's `Reasoning:` lines name.
   - `grep -n "42 columns" _spec/receiver-display.md` finds nothing stale.
-- [ ] 1.2 In the same file, add a section "The Background Pattern" after "The Background
+- [x] 1.2 In the same file, add a section "The Background Pattern" after "The Background
   Alternates". It says:
   - **Why, the user's of 2026-12-14.** A pattern drawn fresh at every refresh makes each
     refresh look unique. That adds to what the alternating background already shows: a

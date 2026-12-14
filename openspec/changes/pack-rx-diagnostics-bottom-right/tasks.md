@@ -151,7 +151,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
   - A `static_assert` checks `TABLE_X ≥ MARGIN_X`.
 
   Verify: `pio run -e rx` builds and `pio test -e native` passes.
-- [ ] 4.4 In the same file, draw the background and the boxes:
+- [x] 4.4 In the same file, draw the background and the boxes:
   - Read a 4-byte seed from the `RNG` peripheral each refresh. Add the one-line comment
     about the SoftDevice from design.md.
   - Draw in design.md's order: clear, pattern through `epaperDrawLine`, the four boxes

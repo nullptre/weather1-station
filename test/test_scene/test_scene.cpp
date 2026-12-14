@@ -257,11 +257,11 @@ static void test_the_counters_line_and_a_missed_window() {
     in.heard  = 2880;
     in.missed = 3;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("heard 2880    missed 3      CRC bad 0", text.counters);
+    TEST_ASSERT_EQUAL_STRING("heard 2880  missed 3  CRC bad 0", text.counters);
 
     in.missed++;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("heard 2880    missed 4      CRC bad 0", text.counters);
+    TEST_ASSERT_EQUAL_STRING("heard 2880  missed 4  CRC bad 0", text.counters);
 }
 
 // --- Every line fits the panel --------------------------------------------------
@@ -280,15 +280,15 @@ static void test_every_line_at_its_widest_values_fits_42_columns() {
     in.noise_dbm   = -138;
     in.uptime_s    = 999ull * 86400 + 23 * 3600;
     in.heard       = 9999999;
-    in.missed      = 999999;
-    in.crc_failed  = 999999;
+    in.missed      = 99999;
+    in.crc_failed  = 99999;
     sceneCompose(in, &text);
 
     TEST_ASSERT_EQUAL_INT8(0, text.shown);
     TEST_ASSERT_EQUAL_STRING("TX0 7.20 -138 99999999   0 s -45.0 <", text.row[0]);
     TEST_ASSERT_EQUAL_STRING("TX1 7.20 -138 99999999 999 d -45.0", text.row[1]);
     TEST_ASSERT_EQUAL_STRING("RX  3.32 -138 999d 23h   USB", text.row[2]);
-    TEST_ASSERT_EQUAL_STRING("heard 9999999 missed 999999 CRC bad 999999", text.counters);
+    TEST_ASSERT_EQUAL_STRING("heard 9999999  missed 99999  CRC bad 99999", text.counters);
 
     TEST_ASSERT_EQUAL_size_t(SCENE_TABLE_COLUMNS, strlen(text.row[0]));
     TEST_ASSERT_TRUE(strlen(text.header) <= SCENE_COLUMNS);

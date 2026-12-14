@@ -83,7 +83,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
     other rows stay as they were.
 
   Verify: `pio test -e native` passes and `pio run -e rx` builds.
-- [ ] 2.2 In `firmware/rx/scene.cpp`, change the counters to `"heard %lu  missed %lu  CRC
+- [x] 2.2 In `firmware/rx/scene.cpp`, change the counters to `"heard %lu  missed %lu  CRC
   bad %lu"`. Rewrite their comment, which explains the padding, to say the line is
   right-aligned and fills `SCENE_COLUMNS` at 7, 5 and 5 digits.
 

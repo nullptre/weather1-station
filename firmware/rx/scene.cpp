@@ -142,9 +142,9 @@ void sceneCompose(const SceneInput &in, SceneText *out) {
     }
     receiverRow(in, out->row[out->rows++]);
 
-    // Padded so the labels hold still as the counts grow; at seven, six and
-    // six digits the line is exactly SCENE_COLUMNS wide.
-    snprintf(out->counters, sizeof(out->counters), "heard %-7lu missed %-6lu CRC bad %lu",
+    // Right-aligned on the panel, so unpadded; at seven, five and five digits
+    // the line is exactly SCENE_COLUMNS wide.
+    snprintf(out->counters, sizeof(out->counters), "heard %lu  missed %lu  CRC bad %lu",
              (unsigned long)in.heard, (unsigned long)in.missed,
              (unsigned long)in.crc_failed);
 }

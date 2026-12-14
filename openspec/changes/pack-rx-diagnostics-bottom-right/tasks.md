@@ -65,7 +65,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
 
 ## 2. The scene
 
-- [ ] 2.1 In `firmware/rx/scene.cpp`:
+- [x] 2.1 In `firmware/rx/scene.cpp`:
   - Narrow `COLUMNS_FORMAT` to `"%-3s%5s%5s%9s%6s"` and `ROW_FORMAT`'s °C field to
     `"%6s"`, as design.md's table gives them.
   - Rewrite the comment above them, which names the C types' widest values. Name the

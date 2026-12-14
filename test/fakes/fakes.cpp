@@ -9,4 +9,5 @@ void fakesReset() {
     fake_radio  = FakeRadio();
     fake_sensor = FakeSensor();
     fake_pack   = FakePack();
+    fake_display = FakeDisplay();
 }

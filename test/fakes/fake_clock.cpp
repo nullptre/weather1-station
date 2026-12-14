@@ -34,10 +34,15 @@ void clockSleepUntil(Ticks target) {
 void watchdogStart(uint32_t period_s) {
     fake_watchdog.started  = true;
     fake_watchdog.period_s = period_s;
+    fake_watchdog.fed_at   = now;
 }
 
 void watchdogFeed() {
     fake_log += 'F';
     fake_watchdog.feeds++;
+    const Ticks unfed = now - fake_watchdog.fed_at;
+    if (unfed > fake_watchdog.longest_unfed) {
+        fake_watchdog.longest_unfed = unfed;
+    }
     fake_watchdog.fed_at = now;
 }

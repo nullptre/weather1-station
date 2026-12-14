@@ -85,7 +85,7 @@ own.
 
 ## 6. Receiver step
 
-- [ ] 6.1 Build the seams and fakes the step needs.
+- [x] 6.1 Build the seams and fakes the step needs.
   - **`epaper.h`** exposes the panel's minimum refresh interval as a public constant, replacing the private one in `epaper.cpp`.
   - **`firmware/rx/display.h`** is the `Arduino.h`-free seam: show a snapshot, and the panel's minimum interval.
   - **`test/fakes/fake_display.cpp`** records each refresh with its tick and advances the clock by a scripted duration.

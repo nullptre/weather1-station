@@ -4,10 +4,12 @@
 
 // --- The fonts the e-paper driver draws with ----------------------------------
 //
-// Two monospaced bitmap fonts, both DejaVu Sans Mono: a 9 x 16 text font,
-// printable ASCII and the degree sign (font.cpp), and a 30 x 38 reading font,
-// the characters of a temperature and a humidity with their units, for the
-// readings drawn large (font_reading.cpp).
+// Four monospaced bitmap fonts, all DejaVu Sans Mono: a 9 x 16 text font,
+// printable ASCII and the degree sign (font.cpp); a 30 x 38 reading font, the
+// characters of a temperature and a humidity with their units, for
+// experiments-rx's readings drawn large (font_reading.cpp); and the pair the
+// receiver draws its large reading in, 40 x 51 digits (font_digits.cpp) and
+// 20 x 25 units (font_units.cpp).
 //
 // The panel is one bit per pixel, so there is no anti-aliasing to soften an
 // edge and no sub-pixel positioning: the only thing that makes text on it look
@@ -39,12 +41,20 @@
 // same size; the columns past the advance are blank, and drawing only ever
 // sets black pixels, so they never erase the glyph that follows.
 //
+// The receiver's pair is rasterised the same way: the digits at em 67, with
+// the same narrow point advancing DIGITS_POINT_ADVANCE, and the units at em 34,
+// half their size. Both cells' top row is where the round glyphs start, so
+// units drawn at the digits' y have their tops level with the digits'. Why
+// the units are half size and the digits em 67: _spec/receiver-display.md,
+// "How Large the Reading Is".
+//
 // Storage: each glyph is its cell's rows in order, each row (width + 7) / 8
 // bytes with the leftmost pixel in bit 7 of the first byte, and the glyphs run
 // in the order of the font's character list. That is 32 bytes per glyph and
-// 3072 for the text font, 152 per glyph and 2280 for the reading font. Read
-// with the CPU, never bursted over SPI, so it is fine for them to live in
-// flash.
+// 3072 for the text font, 152 per glyph and 2280 for the reading font, 255 per
+// glyph and 3060 for the digit font, and 75 per glyph and 225 for the unit
+// font. Read with the CPU, never bursted over SPI, so it is fine for them to
+// live in flash.
 //
 // Each table's declared size is built from its own constants, which its
 // descriptor carries too, so the driver never reads past the end of it: a
@@ -78,8 +88,8 @@ static const uint8_t FONT_GLYPHS    = 96;
 extern const uint8_t FONT_DEJAVU_9X16[FONT_GLYPHS * FONT_ROW_BYTES * FONT_HEIGHT];
 extern const Font    FONT_TEXT;
 
-// The reading font: 30 x 38, '%', '-', '.', '0' through '9', 'C' and the
-// degree sign.
+// The reading font, experiments-rx's: 30 x 38, '%', '-', '.', '0' through '9',
+// 'C' and the degree sign.
 static const uint8_t READING_WIDTH         = 30;
 static const uint8_t READING_HEIGHT        = 38;
 static const uint8_t READING_ROW_BYTES     = 4;
@@ -89,3 +99,25 @@ static const uint8_t READING_POINT_ADVANCE = 12;  // the point's 6 px of ink, 3 
 
 extern const uint8_t FONT_DEJAVU_30X38[READING_GLYPHS * READING_ROW_BYTES * READING_HEIGHT];
 extern const Font    FONT_READING;
+
+// The receiver's digit font: 40 x 51, '-', '.' and '0' through '9'.
+static const uint8_t DIGITS_WIDTH         = 40;
+static const uint8_t DIGITS_HEIGHT        = 51;
+static const uint8_t DIGITS_ROW_BYTES     = 5;
+static const uint8_t DIGITS_BASELINE      = 50;
+static const uint8_t DIGITS_GLYPHS        = 12;
+static const uint8_t DIGITS_POINT_ADVANCE = 14;  // the point's 8 px of ink, 3 px either side
+
+extern const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT];
+extern const Font    FONT_DIGITS;
+
+// The receiver's unit font: 20 x 25, '%', 'C' and the degree sign. Nothing
+// reaches below its baseline, which is the cell's bottom edge.
+static const uint8_t UNITS_WIDTH     = 20;
+static const uint8_t UNITS_HEIGHT    = 25;
+static const uint8_t UNITS_ROW_BYTES = 3;
+static const uint8_t UNITS_BASELINE  = 25;
+static const uint8_t UNITS_GLYPHS    = 3;
+
+extern const uint8_t FONT_DEJAVU_20X25[UNITS_GLYPHS * UNITS_ROW_BYTES * UNITS_HEIGHT];
+extern const Font    FONT_UNITS;

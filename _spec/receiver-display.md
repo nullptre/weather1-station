@@ -12,8 +12,8 @@ a rule, and a line of link counters.
 
 ## The Large Reading — the Coldest Transmitter
 
-**One row in the large reading font shows one transmitter's temperature
-and humidity: the candidate reading the lowest temperature.** The errors
+**One row of large digits shows one transmitter's temperature and
+humidity: the candidate reading the lowest temperature.** The errors
 an outdoor placement adds run warm — a unit in sun, or near a wall that
 stored the day's heat, reads high — so of two units the colder is the
 better estimate of the air.
@@ -59,6 +59,26 @@ unclamped so that calibration sees the near-saturation readings
 datasheet advises for anyone not using the values outside the physical
 range. Both values round half away from zero, and a temperature that
 rounds to zero shows no minus sign.
+
+## How Large the Reading Is
+
+**One row, by the user's choice of 2026-12-14.** Stacking the
+temperature over the humidity would have made the digits about 53 px
+tall. The user kept them side by side.
+
+**The width sets the size.** The row has to hold `-45.0°C` and `100%`
+across the 378 px between the margins. A DejaVu Sans Mono cell is about
+0.6 em wide and 0.76 em tall, so it is the width that caps the digits'
+height: they are the largest at which that widest pair fits.
+
+**The units are half the digits' height, top-aligned**, so the width
+they give up goes to the digits. They are not text-sized: on
+`experiments-rx`, 11 px units beside 30 px digits read as a footnote.
+
+**At least 12 px between the readings.** The earlier reading font ran
+its two readings together at a 5 px gap, and 16 px read clearly. The
+floor binds only at `100%`: at two-digit humidities the field's blank
+leading cell adds a whole digit cell to the gap.
 
 ## The Diagnostics Table
 
@@ -136,6 +156,23 @@ plus two guards; or a refresh run to its timeout. Each fits inside two
 refresh periods, so the watchdog times out after two. Why it runs
 through sleep is in `hardware-architecture.md` §19, *The Cycle in
 Firmware*.
+
+## The Background Alternates
+
+**Each refresh the panel takes shows the opposite polarity to the one
+before**: black on white, then white on black, margins included. The
+reason is the user's, of 2026-12-14. The receiver has no status LED
+(`hardware-architecture.md` §12, §13), and its numbers move slowly, so a
+stalled screen still reads as plausible. A background that keeps
+turning over shows refreshes from across the room; the table's ages
+show them only up close.
+
+**Only a refresh the panel took flips it.** One that was declined or
+failed does not, so two refreshes in a row never look alike. The first
+after boot is black on white.
+
+**It costs nothing.** The full-update waveform drives every pixel to its
+target either way (`firmware/shared/epaper.h`).
 
 ## Where the Reasoning Lives
 

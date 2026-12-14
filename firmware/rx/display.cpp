@@ -25,30 +25,41 @@ static const uint16_t PITCH   = FONT_HEIGHT + LEADING;
 
 // The top edge of each part.
 static const uint16_t READING_Y  = 20;
-static const uint16_t RULE_Y     = READING_Y + READING_HEIGHT + 18;
+static const uint16_t RULE_Y     = READING_Y + DIGITS_HEIGHT + 18;
 static const uint16_t TABLE_Y    = RULE_Y + 2 + 14;
 static const uint16_t COUNTERS_Y = TABLE_Y + (UNIT_COUNT + 2) * PITCH + LEADING;
 static_assert(COUNTERS_Y + FONT_HEIGHT <= EPAPER_HEIGHT,
               "the counters line must fit below a table with every unit built");
 
-// The reading row, laid out as in experiments-rx: each value right-aligned in
-// its field, so the digits hold still as it changes. A space is not in the
-// reading font and advances one digit cell. The temperature's field holds
-// "-45.0", four digit cells and the point's narrow advance; the humidity's
-// three digit cells, whole percent. Each unit follows its value 4 px later, and
-// the humidity is placed so that its unit ends at the right margin.
+// The reading row: digits in FONT_DIGITS, units in FONT_UNITS drawn at the
+// same y, which top-aligns them (font.h). Why this size and shape:
+// _spec/receiver-display.md, "How Large the Reading Is". Each value is
+// right-aligned in its field, so the digits hold still as it changes; a space
+// is not in the digit font and advances one digit cell. The temperature's
+// field holds "-45.0", four digit cells and the point's narrow advance, and
+// every temperature has its point, so its °C always ends at TEMPERATURE_END.
+// The humidity's field is three digit cells, whole percent, placed so that its
+// unit ends at the right margin. Each unit follows its value 4 px later.
 static const uint8_t  TEMPERATURE_CHARS = 5;
 static const uint8_t  HUMIDITY_CHARS    = 3;
 static const uint16_t UNIT_GAP          = 4;
+static const uint16_t TEMPERATURE_END   = MARGIN_X + (TEMPERATURE_CHARS - 1) * DIGITS_WIDTH +
+                                          DIGITS_POINT_ADVANCE + UNIT_GAP + 2 * UNITS_WIDTH;
 static const uint16_t HUMIDITY_X =
-    EPAPER_WIDTH - MARGIN_X - READING_WIDTH - UNIT_GAP - HUMIDITY_CHARS * READING_WIDTH;
+    EPAPER_WIDTH - MARGIN_X - UNITS_WIDTH - UNIT_GAP - HUMIDITY_CHARS * DIGITS_WIDTH;
+static const uint16_t READING_MIN_GAP = 12;
+static_assert(HUMIDITY_X >= TEMPERATURE_END + READING_MIN_GAP,
+              "-45.0°C and 100% must stay READING_MIN_GAP apart on one row");
 
 static void drawReading(uint16_t x, uint8_t chars, const char *value, const char *unit) {
     char field[8];
     snprintf(field, sizeof(field), "%*s", chars, value);
-    const uint16_t end = epaperDrawText(x, READING_Y, field, FONT_READING);
-    epaperDrawText(end + UNIT_GAP, READING_Y, unit, FONT_READING);
+    const uint16_t end = epaperDrawText(x, READING_Y, field, FONT_DIGITS);
+    epaperDrawText(end + UNIT_GAP, READING_Y, unit, FONT_UNITS);
 }
+
+// Flips on every refresh the panel takes: _spec/receiver-display.md, "The Background Alternates".
+static bool inverted = false;
 
 uint32_t displayMinRefreshS() {
     return EPAPER_MIN_REFRESH_MS / 1000;
@@ -78,5 +89,9 @@ bool displayShow(const SceneInput &input) {
     }
     epaperDrawText(MARGIN_X, COUNTERS_Y, text.counters, FONT_TEXT);
 
-    return epaperShow();
+    const bool shown = epaperShow(inverted);
+    if (shown) {
+        inverted = !inverted;
+    }
+    return shown;
 }

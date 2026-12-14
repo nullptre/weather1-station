@@ -12,7 +12,7 @@ Its first commit holds these planning artifacts, as the earlier changes' did.
 
 ## 1. Reasoning in `_spec/`
 
-- [ ] 1.1 In `_spec/receiver-display.md`, add a section "How Large the Reading Is" after
+- [x] 1.1 In `_spec/receiver-display.md`, add a section "How Large the Reading Is" after
   "Resolution". It says:
   - **One row, by the user's choice of 2026-12-14.** Stacking temperature over humidity
     would have made the digits about 53 px tall. The user kept them side by side.
@@ -32,7 +32,7 @@ Its first commit holds these planning artifacts, as the earlier changes' did.
     spec's `Reasoning:` line names.
   - `grep -n "large reading font" _spec/receiver-display.md` finds nothing stale.
   - The section reads in its neighbours' length and style.
-- [ ] 1.2 In the same file, add a section "The Background Alternates" after "When the Panel
+- [x] 1.2 In the same file, add a section "The Background Alternates" after "When the Panel
   Refreshes". It says:
   - **The reason, the user's of 2026-12-14.** The receiver has no status LED
     (`hardware-architecture.md` §12, §13). Its numbers move slowly, so a stalled screen

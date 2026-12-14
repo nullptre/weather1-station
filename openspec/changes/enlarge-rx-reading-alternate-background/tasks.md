@@ -134,6 +134,7 @@ Its first commit holds these planning artifacts, as the earlier changes' did.
 
 ## Workflow follow-up
 
-- Archive the change after the bench check.
+- Archive the change. The user skipped the bench check (4.1) on 2026-12-14 and took the change
+  as working; an issue found later goes into a new change.
 - After archive, extend `openspec/specs/rx-display/spec.md`'s Purpose to name the reading's
   layout and the alternating background.

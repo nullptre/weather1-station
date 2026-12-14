@@ -91,7 +91,7 @@ own.
   - **`test/fakes/fake_display.cpp`** records each refresh with its tick and advances the clock by a scripted duration.
   - **`test/fakes/fake_cc1101.cpp`** gains the scripted air per design.md "Host tests".
   - **Verify** that `pio run -e experiments-rx` builds and `pio test -e native` passes.
-- [ ] 6.2 Write `firmware/rx/receiver.{h,cpp}` per design.md "One receiver step".
+- [x] 6.2 Write `firmware/rx/receiver.{h,cpp}` per design.md "One receiver step".
   - **The step.** It picks a listen or a refresh. A listen re-arms until its end or until its units are heard; it accepts by CRC, decode and built row, and credits by unit ID. The step feeds the watchdog, keeps the 64-bit uptime, and returns the report.
   - **The build.** Add `+<rx/receiver.cpp>` to `[env:native]`.
   - **`test/test_receiver`** covers:

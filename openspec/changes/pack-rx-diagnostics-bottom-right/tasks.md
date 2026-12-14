@@ -125,7 +125,7 @@ first commit holds these planning artifacts, as the earlier changes' did.
 
 ## 4. The panel
 
-- [ ] 4.1 In `firmware/shared/epaper.h` and `epaper.cpp`, add `epaperDrawLine(x0, y0, x1,
+- [x] 4.1 In `firmware/shared/epaper.h` and `epaper.cpp`, add `epaperDrawLine(x0, y0, x1,
   y1)` and `epaperClearRect(x, y, w, h)`, as design.md's "The boxes and the draw order"
   says, each with a one-line comment in the header beside `epaperFillRect()`.
 

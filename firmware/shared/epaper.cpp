@@ -371,7 +371,8 @@ static void abortAndSleep() {
 // --- Drawing ------------------------------------------------------------------
 //
 // A set bit is white and a clear bit is black, which is why the buffer starts
-// as 0xFF and drawing clears bits. The leftmost pixel of a byte is bit 7.
+// as 0xFF and drawing in black clears bits. The leftmost pixel of a byte is
+// bit 7.
 void epaperClear() {
     memset(frame, 0xFF, sizeof(frame));
 }
@@ -393,10 +394,50 @@ static void drawBlackPixel(uint16_t x, uint16_t y) {
     frame[y * ROW_BYTES + (x >> 3)] &= (uint8_t)~(0x80 >> (x & 7));
 }
 
+static void drawWhitePixel(uint16_t x, uint16_t y) {
+    if (x >= EPAPER_WIDTH || y >= EPAPER_HEIGHT) {
+        return;
+    }
+    frame[y * ROW_BYTES + (x >> 3)] |= (uint8_t)(0x80 >> (x & 7));
+}
+
 void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
     for (uint16_t dy = 0; dy < h; dy++) {
         for (uint16_t dx = 0; dx < w; dx++) {
             drawBlackPixel(x + dx, y + dy);
+        }
+    }
+}
+
+void epaperClearRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+    for (uint16_t dy = 0; dy < h; dy++) {
+        for (uint16_t dx = 0; dx < w; dx++) {
+            drawWhitePixel(x + dx, y + dy);
+        }
+    }
+}
+
+// Bresenham. A negative coordinate becomes a uint16_t far past the panel, so
+// drawBlackPixel() drops it like any other pixel off the edge.
+void epaperDrawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+    const int dx  = x1 > x0 ? x1 - x0 : x0 - x1;
+    const int dy  = y1 > y0 ? y0 - y1 : y1 - y0;
+    const int sx  = x0 < x1 ? 1 : -1;
+    const int sy  = y0 < y1 ? 1 : -1;
+    int       err = dx + dy;
+    while (true) {
+        drawBlackPixel((uint16_t)x0, (uint16_t)y0);
+        if (x0 == x1 && y0 == y1) {
+            return;
+        }
+        const int e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x0 += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y0 += sy;
         }
     }
 }

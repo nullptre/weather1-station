@@ -148,12 +148,20 @@ times in the receiver's life.
 
 ## When the Panel Refreshes
 
-**Once per refresh period: the cycle interval or 180 s, whichever is
-longer.** 180 s is the panel's minimum (`hardware-architecture.md` §11),
-so at the bench's 30 s the panel refreshes every 180 s, and at 300 s in
-service once per interval. The first refresh falls one period after
-boot, which in service is after the boot search, and each later one a
-period after the last ended.
+**Once per refresh period, 300 s whatever the cycle interval.** The
+period is the user's choice of 2026-12-14. In service, at 300 s, that is
+one refresh per reading; on the bench, at 30 s, the panel refreshes at
+the service rate. The first refresh falls one period after boot, which
+in service is after the boot search, and each later one a period after
+the last ended.
+
+**The receiver sets the period; the panel driver checks only the 180 s
+minimum** (`hardware-architecture.md` §11). With one constant setting
+the cadence, the driver never declines a refresh the receiver scheduled.
+A driver interval of its own, longer than the period, would decline
+every other refresh and halve the cadence, with only "NOT shown" in the
+log. `experiments-rx`, which has no schedule of its own, refreshes as
+often as the minimum allows.
 
 **No refresh is skipped for an unchanged scene.** The scene changes
 every time, through the ages and the uptime, so §11's suppression of

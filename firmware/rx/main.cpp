@@ -71,16 +71,17 @@ void setup() {
     cc1101Begin();
     epaperBegin();
 
-    const uint32_t period_s = receiverRefreshPeriodS(CYCLE_INTERVAL_S);
-    watchdogStart(period_s);
-    receiverBegin(period_s);
+    static_assert(RECEIVER_REFRESH_PERIOD_S * 1000 >= EPAPER_MIN_REFRESH_MS,
+                  "RECEIVER_REFRESH_PERIOD_S is below the panel's minimum, EPAPER_MIN_REFRESH_MS");
+    watchdogStart(RECEIVER_REFRESH_PERIOD_S);
+    receiverBegin(RECEIVER_REFRESH_PERIOD_S);
 
     Serial.printf("Receiver: cycle interval %lu s, guard %lu ms (%lu ticks), panel "
                   "refreshed every %lu s, watchdog %lu s; searching for every built "
                   "unit now:",
                   (unsigned long)CYCLE_INTERVAL_S, (unsigned long)TRACKER_GUARD_MS,
-                  (unsigned long)TRACKER_GUARD, (unsigned long)period_s,
-                  (unsigned long)(2 * period_s));
+                  (unsigned long)TRACKER_GUARD, (unsigned long)RECEIVER_REFRESH_PERIOD_S,
+                  (unsigned long)(2 * RECEIVER_REFRESH_PERIOD_S));
     for (uint8_t u = 0; u < UNIT_COUNT; u++) {
         if (UNITS[u].built) {
             Serial.printf(" %u (%s, %lu s)", u, UNITS[u].name,

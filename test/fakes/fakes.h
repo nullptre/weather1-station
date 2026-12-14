@@ -114,9 +114,8 @@ struct FakeRefresh {
 };
 
 struct FakeDisplay {
-    bool     result        = true;
-    Ticks    duration      = 1912;  // how long a refresh holds the bus: 1 867 ms on the bench
-    uint32_t min_refresh_s = 180;   // epaper.h's EPAPER_MIN_REFRESH_MS
+    bool  result   = true;
+    Ticks duration = 1912;  // how long a refresh holds the bus: 1 867 ms on the bench
     std::vector<FakeRefresh> refreshes;
 };
 extern FakeDisplay fake_display;

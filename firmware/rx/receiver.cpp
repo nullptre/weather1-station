@@ -48,11 +48,6 @@ static void sleepUntil(Ticks target) {
     watchdogFeed();
 }
 
-uint32_t receiverRefreshPeriodS(uint32_t cycle_interval_s) {
-    const uint32_t minimum = displayMinRefreshS();
-    return cycle_interval_s > minimum ? cycle_interval_s : minimum;
-}
-
 void receiverBegin(uint32_t refresh_period_s) {
     const Ticks now = clockNow();
     refresh_period  = refresh_period_s * TICKS_PER_SECOND;

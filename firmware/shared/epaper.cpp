@@ -70,14 +70,6 @@ static const uint16_t ROW_BYTES = EPAPER_WIDTH / 8;  // 50
 // _spec/lessons-learned/cc1101-over-nrf52840-spi.md section 2.
 static uint8_t frame[ROW_BYTES * EPAPER_HEIGHT];
 
-// The interval the driver actually enforces between refreshes. The minimum it
-// must respect is EPAPER_MIN_REFRESH_MS (epaper.h); violating that destroys the
-// panel permanently (_spec/hardware-architecture.md section 11), which is why
-// it is enforced here and not left to a caller.
-static const uint32_t CONFIGURED_REFRESH_MS = 180000;
-static_assert(CONFIGURED_REFRESH_MS >= EPAPER_MIN_REFRESH_MS,
-              "CONFIGURED_REFRESH_MS is below the manufacturer's minimum, EPAPER_MIN_REFRESH_MS");
-
 static bool     present         = false;
 static uint32_t last_refresh_ms = 0;
 
@@ -491,13 +483,17 @@ bool epaperPresent() {
 }
 
 uint32_t epaperMsUntilRefreshAllowed() {
+    // Breaking the manufacturer's minimum destroys the panel permanently
+    // (_spec/hardware-architecture.md section 11), which is why it is enforced
+    // here and not left to a caller.
+    //
     // last_refresh_ms starts at zero, so this also counts from boot — which is
     // what makes the 180 s rule survive a reset. Firmware uploads reset the
     // board without power-cycling the panel, and millis() starts over each
     // time, so a refresh during the first 180 s of a run could otherwise land
     // seconds after the one before the reset.
     const uint32_t since = millis() - last_refresh_ms;
-    return since >= CONFIGURED_REFRESH_MS ? 0 : CONFIGURED_REFRESH_MS - since;
+    return since >= EPAPER_MIN_REFRESH_MS ? 0 : EPAPER_MIN_REFRESH_MS - since;
 }
 
 bool epaperBegin() {
@@ -587,7 +583,7 @@ bool epaperShow(bool inverted) {
 // safety one: ~8 mA for the couple of seconds the panel is driven, about
 // 6.7 uAh per full refresh. At one refresh every 180 s that averages ~134 uA —
 // far and away the largest consumer in a receiver that otherwise idles at
-// ~4.5 uA. The receiver refreshes once per cycle interval, five minutes in
-// service (_spec/receiver-display.md, "When the Panel Refreshes");
+// ~4.5 uA. The receiver refreshes once per refresh period, 300 s
+// (_spec/receiver-display.md, "When the Panel Refreshes");
 // experiments-rx deliberately refreshes as often as the panel allows, because
 // watching it change is the point.

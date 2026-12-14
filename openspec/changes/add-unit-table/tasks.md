@@ -22,7 +22,7 @@ paste the serial output back. Nothing here uploads to a board on its own.
 
 ## 3. Bench verification
 
-- [ ] 3.1 Bench, first outdoor board, USB attached: with `UNIT_ID` 0, upload `tx` and paste the boot log and two cycles; label the board "unit 0". Verify the summary line reads `Unit 0 (Outdoor 1), every 30 s`, the CC1101 line shows `PATABLE[0] 0x84`, and consecutive `sent at tick` values are 30720 apart.
+- [x] 3.1 Bench, first outdoor board, USB attached: with `UNIT_ID` 0, upload `tx` and paste the boot log and two cycles; label the board "unit 0". Verify the summary line reads `Unit 0 (Outdoor 1), every 30 s`, the CC1101 line shows `PATABLE[0] 0x84`, and consecutive `sent at tick` values are 30720 apart.
 - [ ] 3.2 Bench, second outdoor board, USB attached: set `UNIT_ID` to 1, upload `tx` and paste the boot log and two cycles; label the board "unit 1". Verify the summary line reads `Unit 1 (Outdoor 2), every 31 s` and consecutive `sent at tick` values are 31744 apart. Set `UNIT_ID` back to 0 and verify `git diff firmware/tx/unit_config.h` is empty.
 - [ ] 3.3 Bench, receiver running `experiments-rx` as already flashed, only unit 1 powered: paste the receiver's log for three packets. Verify each reads `unit 1` with consecutive packet numbers, about 31 s apart.
 

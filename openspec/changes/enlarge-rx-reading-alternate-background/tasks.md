@@ -49,14 +49,14 @@ Its first commit holds these planning artifacts, as the earlier changes' did.
 
 ## 2. The fonts
 
-- [ ] 2.1 In a throwaway virtual environment under the job's tmp directory, install Pillow
+- [x] 2.1 In a throwaway virtual environment under the job's tmp directory, install Pillow
   13.0.0 and matplotlib 3.11.2, the versions `font_reading.cpp` records. Run its recipe at
   em 50.
 
   Verify: the output matches `FONT_DEJAVU_30X38` byte for byte. If it does not, stop and
   report: the tools hint differently, and the new fonts would not be the same face as the
   old.
-- [ ] 2.2 Choose E by design.md's "How E is chosen". Run the recipe for the digit set at
+- [x] 2.2 Choose E by design.md's "How E is chosen". Run the recipe for the digit set at
   each candidate em and for the unit set at round(E/2). Take the largest E whose row
   leaves at least 12 px between `°C` and the humidity field. Then:
   - Write `firmware/shared/font_digits.cpp` (`-`, `.`, `0`–`9`, with the narrow point and

@@ -217,6 +217,7 @@ pad carrying the e-paper's DC line and the one spare pad in the budget.
 ### Display
 
 - **Waveshare 4.2-inch e-Paper display**
+  - What it shows and when it refreshes: [`receiver-display.md`](receiver-display.md)
   - Board revision: Rev 2.2 (V2.1+ includes the level-shifting circuit)
   - Interface: SPI, shares SCK/MOSI with the CC1101
   - Requires 4 dedicated GPIOs: CS, DC, RST and BUSY

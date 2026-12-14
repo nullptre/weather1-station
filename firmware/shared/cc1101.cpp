@@ -59,7 +59,7 @@ static const uint8_t MARCSTATE_RXFIFO_OVERFLOW = 0x11;
 // Registers 0x00..0x2E in address order, so the table index *is* the address.
 // 433.92 MHz, GFSK, 38.4 kBaud, 20.6 kHz deviation, 101.5 kHz channel filter —
 // the SmartRF Studio starting point for this band, and the bitrate
-// hardware-architecture.md section 18 assumes when it works out a ~4 ms packet.
+// hardware-architecture.md section 18 assumes when it works out a ~5.2 ms packet.
 //
 // The entries this firmware actually depends on, rather than inherits:
 //

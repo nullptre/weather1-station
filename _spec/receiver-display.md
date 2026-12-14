@@ -1,0 +1,149 @@
+# What the Receiver Shows
+
+The e-paper panel is the receiver's whole interface. It has no buttons
+and no status LED (`hardware-architecture.md` §12, §13), so whatever the
+receiver knows that a person should see is on the panel or nowhere. What
+it shows is the user's choice of 2026-12-14; this document is the
+reasoning behind it. The requirements are the `rx-display` capability in
+OpenSpec.
+
+The panel has three parts: one large reading, a diagnostics table below
+a rule, and a line of link counters.
+
+## The Large Reading — the Coldest Transmitter
+
+**One row in the large reading font shows one transmitter's temperature
+and humidity: the candidate reading the lowest temperature.** The errors
+an outdoor placement adds run warm — a unit in sun, or near a wall that
+stored the day's heat, reads high — so of two units the colder is the
+better estimate of the air.
+
+**The humidity comes from the same unit.** Relative humidity depends on
+the temperature it is measured at, and a warmed sensor reads the same
+air at a lower %RH. Pairing the colder unit's temperature with the
+other's humidity would show two values from two different air samples,
+the humidity from exactly the unit the rule set aside.
+
+**Only units heard within the last two of their intervals are
+candidates.** Otherwise a dead unit's last cold reading would win
+forever, and a unit that stopped at dawn would still be shown at noon.
+Two intervals let one lost packet pass without changing the choice.
+
+**Both values must be present**, since the row shows a pair: a packet
+that left out the SHT45's values (`hardware-architecture.md` §20) makes
+its unit no candidate. A tie goes to the lower unit ID, and the choice
+is made again at every refresh. With no candidate the row shows `--.-`
+and `--`, never an old value, which in the large font would read as
+current.
+
+**No hysteresis yet.** Two units within a tenth of a degree can trade
+places from one refresh to the next, and the large row then alternates
+between them, the table's marker moving with it. Every refresh still
+shows a true reading, but it may read as flicker. It is to be watched
+once both outdoor units run, and a margin added only if it shows.
+
+## Resolution
+
+**Temperature to 0.1 °C.** The SHT45's typical accuracy is ±0.1 °C
+(Sensirion, *Datasheet SHT4x*, V7.3, Table 2), so a tenth is the finest
+step the sensor stands behind.
+
+**Humidity as a whole percent.** The SHT45's typical humidity accuracy
+is ±1.0 %RH (the same datasheet, Table 1), so a tenth of a percent would
+show a digit the sensor cannot vouch for. Whole percent also frees width
+in the reading row.
+
+**Humidity is clamped to 0–100 %RH for display.** The packet carries it
+unclamped so that calibration sees the near-saturation readings
+(`hardware-architecture.md` §20); the panel clamps afterwards, as the
+datasheet advises for anyone not using the values outside the physical
+range. Both values round half away from zero, and a temperature that
+rounds to zero shows no minus sign.
+
+## The Diagnostics Table
+
+Below a rule, in the text font: one row per built transmitter, labelled
+by its unit ID, then one row for the receiver. The units of each column
+sit in its header, which keeps every row well inside the panel's 42
+columns.
+
+**A transmitter's row** gives its last packet's pack voltage, RSSI and
+packet number, the time since it was heard, and its own temperature. The
+row of the unit shown large carries a marker, so the large reading
+always says whose it is. A value the unit did not send shows `--`, and a
+unit not heard since boot shows `--` throughout.
+
+-   The pack voltage is the cells' state, which nothing else reports.
+-   The RSSI is the link's margin, and the packet number shows losses as
+    gaps and a reboot as a drop.
+-   **The age stands in for a "lost" state.** A word would hide how
+    long; an age that keeps growing says the same and how long.
+-   The unit's own temperature puts both units side by side, which is
+    how one reading warm shows itself.
+
+**The receiver's row** follows under the same column labels:
+
+-   **Its V is the regulated 3.3 V rail, not its pack.** The receiver
+    cannot measure its pack: it has no divider, and the rail stays flat
+    until the pack is nearly gone (`hardware-architecture.md` §12). The
+    rail is what it can measure, and the user chose to show it under the
+    same label as the transmitters' pack voltage.
+-   **The noise floor stands as its signal**, in the RSSI column: the
+    channel with nobody transmitting, which tells a weak transmitter
+    from a noisy channel.
+-   Its uptime, which keeps counting across the 48.5-day tick wrap
+    (`lessons-learned/time-is-counted-in-ticks.md`).
+-   **USB or BAT**, because on USB the rail is not the pack's and the
+    receiver's power behaviour is not representative.
+
+**The last line counts, since boot**, packets accepted, predicted
+windows that ended without their unit's packet, and packets that failed
+the CRC: the link's reliability, which the sequence number in every
+packet exists to measure (§20).
+
+## When the Panel Refreshes
+
+**Once per refresh period: the cycle interval or 180 s, whichever is
+longer.** 180 s is the panel's minimum (`hardware-architecture.md` §11),
+so at the bench's 30 s the panel refreshes every 180 s, and at 300 s in
+service once per interval. The first refresh falls one period after
+boot, which in service is after the boot search, and each later one a
+period after the last ended.
+
+**No refresh is skipped for an unchanged scene.** The scene changes
+every time, through the ages and the uptime, so §11's suppression of
+identical scenes never applies while they are shown. The same rule
+makes §11's 24 h requirement hold by construction: the panel refreshes
+once per period even when nothing has been heard all day.
+
+**A refresh starts only with 5 s clear before the next listen, and never
+inside a search.** A refresh holds the SPI bus the radio shares for
+about 1.9 s — 1 867 ms on the bench
+(`lessons-learned/experiments-rx-link-1213-bench.md`) — and up to its
+20 s timeout on a failing panel, and the radio cannot listen meanwhile.
+A refresh that falls due too close to a listen waits for it to end, and
+a search runs to its end first. A 5 s gap always comes, because windows
+are under a second each, so even at the bench's 30 s most of every
+interval is free. A window that a timed-out refresh swallows counts as
+a miss ([`arrival-tracking.md`](arrival-tracking.md), *Missing,
+Searching, Backing Off*).
+
+**This sizes the watchdog.** The receiver feeds it on every wake and
+after every listen, so the longest it goes unfed is the longest single
+thing it does: a sleep, which never outlasts about one refresh period
+because a refresh is always due within one; a full search, one interval
+plus two guards; or a refresh run to its timeout. Each fits inside two
+refresh periods, so the watchdog times out after two. Why it runs
+through sleep is in `hardware-architecture.md` §19, *The Cycle in
+Firmware*.
+
+## Where the Reasoning Lives
+
+| Question | Section |
+|---|---|
+| Why the panel sleeps after every refresh, and the 180 s and 24 h rules | `hardware-architecture.md` §11 |
+| Why there are no buttons and no status LED | `hardware-architecture.md` §12, §13 |
+| Why humidity travels unclamped, and what the sequence number is for | `hardware-architecture.md` §20 |
+| How the receiver follows each unit, and when it listens | `arrival-tracking.md`, *The First Tracker* |
+| How long a refresh holds the bus | `lessons-learned/experiments-rx-link-1213-bench.md` |
+| Why the uptime is counted in ticks | `lessons-learned/time-is-counted-in-ticks.md` |

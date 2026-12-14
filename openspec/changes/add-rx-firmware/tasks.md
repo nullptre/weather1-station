@@ -43,7 +43,7 @@ own.
 
 ## 3. Radio driver
 
-- [ ] 3.1 Change `cc1101ReceiveWindow()` per design.md "The radio window ends at an absolute tick and reports the sync tick".
+- [x] 3.1 Change `cc1101ReceiveWindow()` per design.md "The radio window ends at an absolute tick and reports the sync tick".
   - **The window.** It takes `until` as a tick and counts both waits in ticks.
   - **The sync tick.** It records `sync_tick` when GDO0 rises.
   - **Printing.** It prints nothing. A new `cc1101PrintRx(cycle, rx)` prints its former line plus the sync tick.

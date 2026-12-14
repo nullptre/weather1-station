@@ -16,6 +16,8 @@ uint32_t displayMinRefreshS();
 // Add the receiver's own rail voltage and USB state to `input`, compose the
 // scene, draw it and show it. The panel is asleep and parked afterwards on
 // every path. Returns false if the panel was absent, declined, or timed out.
+// Each refresh the panel takes shows the opposite polarity to the one before,
+// black on white first; one that returns false does not change it.
 bool displayShow(const SceneInput &input);
 
 #endif  // DISPLAY_H

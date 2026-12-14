@@ -109,7 +109,7 @@ Its first commit holds these planning artifacts, as the earlier changes' did.
   - Temporarily raising the minimum gap to 40 px fails the `rx` build on the new
     `static_assert`.
   - `grep -n "READING_WIDTH\|READING_HEIGHT\|FONT_READING" firmware/rx` finds nothing.
-- [ ] 3.2 In `displayShow()`, keep a file-static `inverted`, starting false. Pass it to
+- [x] 3.2 In `displayShow()`, keep a file-static `inverted`, starting false. Pass it to
   `epaperShow()` and flip it only when that returns true, with a one-line comment pointing
   to `_spec/receiver-display.md` "The Background Alternates". Add the alternation to
   `display.h`'s comment on `displayShow()`.

@@ -58,6 +58,9 @@ static void drawReading(uint16_t x, uint8_t chars, const char *value, const char
     epaperDrawText(end + UNIT_GAP, READING_Y, unit, FONT_UNITS);
 }
 
+// Flips on every refresh the panel takes: _spec/receiver-display.md, "The Background Alternates".
+static bool inverted = false;
+
 uint32_t displayMinRefreshS() {
     return EPAPER_MIN_REFRESH_MS / 1000;
 }
@@ -86,5 +89,9 @@ bool displayShow(const SceneInput &input) {
     }
     epaperDrawText(MARGIN_X, COUNTERS_Y, text.counters, FONT_TEXT);
 
-    return epaperShow();
+    const bool shown = epaperShow(inverted);
+    if (shown) {
+        inverted = !inverted;
+    }
+    return shown;
 }

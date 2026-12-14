@@ -25,15 +25,16 @@ belongs indoors, because an outdoor barometer needs a vented enclosure,
 which reads low in wind and invites condensation on the port.
 
 **Sensors are detected at boot, not compiled in.** A transmitter probes
-its I²C bus and reports whatever answers, so one firmware image serves
+its I²C bus and reports whatever answers, so one firmware source serves
 every unit, and fitting another sensor later needs no code variant and
 no extra pin. This is why the barometer is an *optional* part of the
 indoor unit rather than a fixed one.
 
 > **The system has no pressure reading until the indoor transmitter is
-> built.** The receiver will enable that unit with a compile-time
-> switch; it carries no runtime logic for a transmitter that is absent
-> by design. See hardware-architecture.md §19.
+> built.** The receiver will enable that unit through its row's `built`
+> flag in the unit table, a compile-time switch; it carries no runtime
+> logic for a transmitter that is absent by design. See
+> hardware-architecture.md §19.
 
 ---
 
@@ -139,8 +140,8 @@ here and not built.** The current hardware is two outdoor transmitters
 and the receiver.
 
 It is the same unit as an outdoor transmitter with a different sensor
-fitted, running the same firmware image, because sensors are detected at
-boot:
+fitted, running the same firmware built with its own unit index, because
+sensors are detected at boot:
 
 - **Seeed Studio XIAO nRF52840 Sense** — same part as every other unit
 - **CC1101 433 MHz module** and antenna — same part, but run at
@@ -171,10 +172,10 @@ This unit's I²C bus and two spare pads are the system's expansion path:
 
 ### What Must Not Wait For It
 
-Its **device ID and interval are reserved now**. A transmitter never
-receives, so neither can be assigned over the air, and an ID that turns
-out to collide with a built unit's costs a reflash of both
-(hardware-architecture.md §19, §20).
+Its **device ID and interval are reserved now**, as row 2 of the unit
+table (hardware-architecture.md §20). A transmitter never receives, so
+neither can be assigned over the air, and an ID that turns out to
+collide with a built unit's costs a reflash of both.
 
 ---
 

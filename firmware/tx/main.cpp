@@ -99,19 +99,22 @@ void setup() {
     flashSleep();
     Serial.println("QSPI flash: in deep power-down until the next boot");
 
-    cc1101Begin(UNIT_CONFIG.patable0);
+    const Unit    &unit       = UNITS[UNIT_ID];
+    const uint32_t interval_s = unitIntervalS(UNIT_ID);
+
+    cc1101Begin(unit.patable0);
     sht45Begin();
 
     const uint8_t reset_reason = convertResetReason(readResetReason());
     cycleBegin(reset_reason);
     bootIndication();
-    Serial.printf("Unit %u, every %lu s, reset reason %u in its packets, sent %lu "
-                  "ticks after each deadline; watchdog started, first packet now\n",
-                  UNIT_CONFIG.unit_id, (unsigned long)UNIT_CONFIG.interval_s,
-                  reset_reason, (unsigned long)SCHEDULE_TRANSMIT_OFFSET);
+    Serial.printf("Unit %u (%s), every %lu s, reset reason %u in its packets, sent "
+                  "%lu ticks after each deadline; watchdog started, first packet now\n",
+                  UNIT_ID, unit.name, (unsigned long)interval_s, reset_reason,
+                  (unsigned long)SCHEDULE_TRANSMIT_OFFSET);
 
-    watchdogStart(UNIT_CONFIG.interval_s);
-    scheduleStart(UNIT_CONFIG.interval_s);
+    watchdogStart(interval_s);
+    scheduleStart(interval_s);
 }
 
 // Hundredths as a decimal, sign included: -5 prints as -0.05.

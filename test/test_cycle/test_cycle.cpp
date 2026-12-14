@@ -12,8 +12,10 @@
 // cycle with fakes behind the drivers. Idle current, the rail switch and USB
 // are bench checks.
 
-static const Ticks INTERVAL = UNIT_CONFIG.interval_s * SCHEDULE_TICKS_PER_SECOND;
-static const Ticks OFFSET   = SCHEDULE_TRANSMIT_OFFSET;
+// The unit UNIT_ID selects, whichever that is, so the tests pass at any index.
+static const uint32_t INTERVAL_S = unitIntervalS(UNIT_ID);
+static const Ticks    INTERVAL   = INTERVAL_S * SCHEDULE_TICKS_PER_SECOND;
+static const Ticks    OFFSET     = SCHEDULE_TRANSMIT_OFFSET;
 
 void setUp() {
     fakesReset();
@@ -23,8 +25,8 @@ void tearDown() {}
 // What setup() does once the drivers are up.
 static void boot(uint8_t reset_reason = PACKET_RESET_POWER_ON) {
     cycleBegin(reset_reason);
-    watchdogStart(UNIT_CONFIG.interval_s);
-    scheduleStart(UNIT_CONFIG.interval_s);
+    watchdogStart(INTERVAL_S);
+    scheduleStart(INTERVAL_S);
 }
 
 // The packet the radio was last handed, decoded.
@@ -42,7 +44,7 @@ static Packet sentPacket() {
 
 static void test_clock_waits_move_it_to_their_target_unless_passed() {
     fakeClockSet(1000);
-    scheduleStart(UNIT_CONFIG.interval_s);
+    scheduleStart(INTERVAL_S);
 
     TEST_ASSERT_EQUAL_UINT32(1000, scheduleWaitDeadline());  // D(0), at once
     TEST_ASSERT_EQUAL_UINT32(1000, scheduleNow());
@@ -61,7 +63,7 @@ static void test_clock_waits_move_it_to_their_target_unless_passed() {
 
 static void test_clock_deadlines_step_by_one_interval_across_the_wrap() {
     fakeClockSet(0xFFFFFF00);
-    scheduleStart(UNIT_CONFIG.interval_s);
+    scheduleStart(INTERVAL_S);
 
     const Ticks d0 = scheduleWaitDeadline();
     const Ticks d1 = scheduleWaitDeadline();
@@ -293,7 +295,7 @@ static void test_the_sequence_restarts_at_0_after_a_reboot() {
 static void test_the_watchdog_is_fed_after_every_send_whatever_it_returned() {
     boot();
     TEST_ASSERT_TRUE(fake_watchdog.started);
-    TEST_ASSERT_EQUAL_UINT32(UNIT_CONFIG.interval_s, fake_watchdog.interval_s);
+    TEST_ASSERT_EQUAL_UINT32(INTERVAL_S, fake_watchdog.interval_s);
 
     fake_radio.duration = 6;
     const Cc1101SendResult results[] = {CC1101_SEND_OK, CC1101_SEND_NO_WAKE,
@@ -308,18 +310,14 @@ static void test_the_watchdog_is_fed_after_every_send_whatever_it_returned() {
     }
 }
 
-// --- One unit configuration --------------------------------------------------
+// --- Unit configuration from the unit table ----------------------------------
 
-static void test_every_unit_is_unit_0_on_the_shared_interval_at_0_dbm() {
-    TEST_ASSERT_EQUAL_UINT8(0, UNIT_CONFIG.unit_id);
-    TEST_ASSERT_EQUAL_UINT32(CYCLE_INTERVAL_S, UNIT_CONFIG.interval_s);
-    TEST_ASSERT_EQUAL_HEX8(CC1101_PATABLE_0DBM, UNIT_CONFIG.patable0);
-
+static void test_the_unit_index_is_the_unit_id_on_the_air_and_sets_the_interval() {
     boot();
     const CycleReport first  = cycleRun();
-    TEST_ASSERT_EQUAL_UINT8(0, fake_radio.payload[1]);  // the unit ID byte on the air
+    TEST_ASSERT_EQUAL_UINT8(UNIT_ID, fake_radio.payload[1]);  // the unit ID byte on the air
     const CycleReport second = cycleRun();
-    TEST_ASSERT_EQUAL_UINT32(CYCLE_INTERVAL_S * SCHEDULE_TICKS_PER_SECOND,
+    TEST_ASSERT_EQUAL_UINT32((CYCLE_INTERVAL_S + UNIT_ID) * SCHEDULE_TICKS_PER_SECOND,
                              (Ticks)(second.deadline - first.deadline));
 }
 
@@ -341,6 +339,6 @@ int main() {
     RUN_TEST(test_the_sequence_counts_through_a_failed_send);
     RUN_TEST(test_the_sequence_restarts_at_0_after_a_reboot);
     RUN_TEST(test_the_watchdog_is_fed_after_every_send_whatever_it_returned);
-    RUN_TEST(test_every_unit_is_unit_0_on_the_shared_interval_at_0_dbm);
+    RUN_TEST(test_the_unit_index_is_the_unit_id_on_the_air_and_sets_the_interval);
     return UNITY_END();
 }

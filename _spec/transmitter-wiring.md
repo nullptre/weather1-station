@@ -36,14 +36,14 @@ Board held with USB-C at the top:
 D8/D9/D10 are locked to SPI and D4/D5 to I²C by the hardware, which
 places the radio and the sensor bus before any choice is made. The map
 below fills in around them so each module's wires stay together: the
-sensor on D3--D5, the radio on D6--D10 plus D2, housekeeping on D0--D1.
+sensor on D3--D5, the radio on D6--D10 plus D2, housekeeping on D1.
 
 ## Assignment
 
 ``` text
 Pad   nRF52840   Signal                          Direction
 ----  ---------  ------------------------------  -------------------
-D0    P0.02      free — device-ID strap          input, pull-up
+D0    P0.02      free                            —
 D1    P0.03      pack voltage sense (AIN1)       analog input
 D2    P0.28      free — CC1101 GDO2              input, interrupt
 D3    P0.29      sensor rail switch              output, active LOW
@@ -56,19 +56,16 @@ D9    P1.14      MISO  -- CC1101 only            input
 D10   P1.15      MOSI  -- CC1101 only            output
 ```
 
-D0 and D2 carry nothing today, and both are discussed under *Open Items*.
-D0 is named for the thing most likely to claim it and can go to something
-else instead. **D2 is held for GDO2 whether or not GDO2 is ever fitted**:
+D0 and D2 carry nothing today. D0 is a plain spare, and D2 is discussed
+under *Open Items*. **D2 is held for GDO2 whether or not GDO2 is ever fitted**:
 it is the receiver's GDO2 pad, and spending it here would split the
 shared driver's pin constants for the sake of one line.
 
 CC1101 CSN, GDO0 and GDO2 sit on **the same pads as on the receiver**
 (D7, D6 and D2), so the shared radio driver takes the same pin constants
 in both firmwares. D2 is what lets GDO2 match: D4/D5 are the sensor bus
-here, and this device's other spare pad is spoken for by the device-ID
-strap (*Open Items*). The receiver has the slack to meet it — its
-e-paper lines are pad-agnostic, so the radio's assignment is the fixed
-one on both boards.
+here. The receiver has the slack to meet it — its e-paper lines are
+pad-agnostic, so the radio's assignment is the fixed one on both boards.
 
 D0--D3 are the analog-capable pads (AIN0, AIN1, AIN4, AIN5). Only one
 ADC input is needed, and putting it on D1 leaves the remaining spares
@@ -328,19 +325,7 @@ in this project says how.
 
 ## Open Items
 
-Three decisions this document cannot make on its own.
-
-**Which unit is which.** Both outdoor units are hardware-identical — same
-board, same SHT45 at 0x44 — so boot-time probing cannot tell them apart,
-yet each needs a distinct device ID and transmission interval, frozen
-before either is sealed into its enclosure. §20 sets out the options.
-One touches this document: strapping **D0** to GND on one unit, read
-once at boot with the internal pull-up enabled and the pull-up then
-disabled, so nothing stands. The alternatives — a compiled `DEVICEID`
-table, or writing identity over USB-C — need no pad and would free D0,
-so D0 stays reserved until that is settled. Assignment over the air is
-not among the options: a transmitter never receives
-([`arrival-tracking.md`](arrival-tracking.md)).
+Two decisions this document cannot make on its own.
 
 **Whether to wire GDO2.** The receiver wires it to tell a collision from
 a genuine sync loss (§6). A transmitter has no equivalent need, since it

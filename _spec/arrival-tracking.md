@@ -259,7 +259,7 @@ attacks exactly that.
 
 | | Survives reboot | Notes |
 |---|---|---|
-| Transmitter — device ID, interval | yes | it never learns them over the air, so they come from the image, a strap, or USB-C (§20) |
+| Transmitter — device ID, interval | yes | it never learns them over the air, so they come from the image: the unit index compiled in, against the unit table (§20) |
 | Transmitter — anything about the receiver | n/a | it knows nothing about the receiver and needs to know nothing |
 | Receiver — per-unit period, phase, guard | yes, in flash | a valid model skips acquisition entirely |
 
@@ -273,9 +273,9 @@ something the receiver said.
 Three things, and they are real:
 
 -   **No over-the-air configuration, ever.** Device IDs and intervals
-    cannot be assigned or changed by the receiver, so identity has to
-    come from the factory `DEVICEID`, a strap pad, or USB-C (§20), and
-    changing a unit is a flashing job rather than a message.
+    cannot be assigned or changed by the receiver, so identity is
+    compiled in (§20), and changing a unit is a flashing job rather than
+    a message.
 -   **No "you were heard".** A transmitter cannot distinguish a working
     link from a dead receiver, a broken antenna, or a mistuned channel.
     In service this matters less than it sounds: the receiver is the
@@ -324,11 +324,6 @@ transmitters and to nothing else.
 
 ## Open Items
 
--   **Device ID assignment is not decided**, and no transmitter can be
-    told one over the air, so it has to be resolved before a unit is
-    sealed into its enclosure. The choice is between the factory
-    `DEVICEID` in a compiled table, a strap pad, and USB-C
-    configuration (§20).
 -   **The guard is deliberately not frozen.** It is derived by the
     receiver from observed residuals plus margin, per *Sizing the
     Window*, and taken as short as the evidence allows. Only the order

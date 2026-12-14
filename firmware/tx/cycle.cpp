@@ -19,7 +19,7 @@ CycleReport cycleRun() {
     // The number advances whether or not this packet goes out, so a gap at the
     // receiver counts every lost packet.
     Packet &packet      = report.packet;
-    packet.unit_id      = UNIT_CONFIG.unit_id;
+    packet.unit_id      = UNIT_ID;
     packet.sequence     = sequence++;
     packet.reset_reason = boot_reset_reason;
 

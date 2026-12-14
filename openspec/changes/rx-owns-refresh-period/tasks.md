@@ -64,7 +64,7 @@ commit holds these planning artifacts, as the earlier changes' did.
     finds nothing.
   - Set the constant to 179 for a moment and see `pio run -e rx` fail on the
     `static_assert`, then revert.
-- [ ] 2.2 In `firmware/shared/epaper.cpp`:
+- [x] 2.2 In `firmware/shared/epaper.cpp`:
   - `CONFIGURED_REFRESH_MS`, its comment and its `static_assert` go. The user's
     uncommitted line goes with them.
   - `epaperMsUntilRefreshAllowed()` compares against `EPAPER_MIN_REFRESH_MS`. Its comment

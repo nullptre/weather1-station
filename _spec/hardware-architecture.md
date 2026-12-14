@@ -7,8 +7,8 @@
 > **What is being built:** two outdoor transmitters and the receiver.
 > The indoor transmitter that carries the barometer (§19) is specified
 > here and **not implemented** — so the system has no pressure reading
-> until it exists. Its device ID is reserved now, because changing it
-> later means reflashing every unit (§20).
+> until it exists. Its device ID is reserved as row 2 of the unit table
+> (§20).
 >
 > **Open items — do not treat these as decided:**
 >
@@ -24,13 +24,6 @@
 >     [`transmitter-wiring.md`](transmitter-wiring.md).
 > 3.  **433 MHz duty-cycle limits (§20)** have not been checked against
 >     local regulations.
-> 4.  **Nothing yet tells one outdoor transmitter from the other (§20).**
->     They are hardware-identical, so boot-time probing cannot assign a
->     device ID, and a transmitter never receives
->     ([`arrival-tracking.md`](arrival-tracking.md)) so nothing can be
->     assigned over the air either. Until it is resolved every
->     transmitter sends unit ID 0, which is enough while there is no
->     receiver; resolving it means reflashing every transmitter.
 
 ## 1. Project Overview
 
@@ -79,8 +72,9 @@ Indoor Transmitter    ---- CC1101 ----+       - USB-C
 The transmitters periodically send measurements to the receiver.
 
 Two outdoor transmitters are built. The indoor transmitter is a
-documented plan: the receiver enables it with a compile-time switch and
-carries no runtime logic for its absence (§19).
+documented plan: its ID is reserved as row 2 of the unit table (§20),
+and the receiver enables it with that row's `built` flag, a compile-time
+switch, carrying no runtime logic for its absence (§19).
 
 The receiver does not need to listen continuously. Transmission times
 should be synchronized sufficiently well that the receiver can wake
@@ -379,9 +373,10 @@ external bus (see §3.1).
 
 A transmitter probes its I²C bus once at boot and reports whatever
 responds. Which sensors are fitted is a property of the assembled unit,
-not of the firmware image, so **one transmitter build serves every
+not of the firmware image, so **one transmitter source serves every
 unit**: outdoor units answer at 0x44, an indoor unit at 0x77, and a unit
-carrying both reports both.
+carrying both reports both. Its builds differ only in the unit index
+(§20).
 
 This is why the barometer is an *optional* part rather than a fixed one
 (§10), and it is what makes §19's future expansion cheap — fitting
@@ -1437,14 +1432,15 @@ What the diagram does not show, and why:
 
 Each transmitter has a unique device ID so the receiver can tell its
 packets apart, and its own **nominal interval**, deliberately different
-from the others':
+from the others'. The units are the rows of `firmware/shared/units.h`,
+and a unit's interval is the cycle interval plus its ID in seconds:
 
 ``` text
 unit          interval   device ID
 -----------   --------   -----------------------------------
-Outdoor 1        300 s   reserved
-Outdoor 2        301 s   reserved
-Indoor           302 s   reserved; nothing transmits here yet
+Outdoor 1        300 s   0
+Outdoor 2        301 s   1
+Indoor           302 s   2; nothing transmits here yet
 ```
 
 There is no slot table and no allocated transmit instant. The units
@@ -1461,24 +1457,22 @@ other at a fixed rate that no temperature can stall: a crossing roughly
 every 25 h, costing a packet or two out of the 288 each unit sends a
 day.
 
-A transmitter cannot be told its **device ID** over the air, so the ID
-comes from whichever source §20 settles on, and the interval comes from
-the same source, needing no mechanism of its own. Until that is settled,
-every unit sends unit ID 0 on the 300 s interval (§20).
+How a transmitter learns its device ID, and so its interval, is §20.
 
 ### The Indoor Transmitter — Planned, Not Built
 
 The indoor transmitter carries the system's barometer (§10). It is the
 same hardware as an outdoor unit with a different sensor fitted, and runs
-the same firmware image, because sensors are detected at boot rather than
-compiled in (§8).
+the same firmware built with its own unit index, because sensors are
+detected at boot rather than compiled in (§8).
 
 **Today it exists only in this document.** Two outdoor transmitters are
 built, and the receiver carries no code for a third unit. The receiver
-will gain a **compile-time switch** to enable it — deliberately not
-runtime discovery, which would mean carrying logic for a transmitter that
-is absent by design and would buy nothing. Enabling it means reflashing
-the receiver, which USB-C already serves (§14).
+enables it through the **`built` flag** of its row in the unit table
+(§20), a compile-time switch — deliberately not runtime discovery, which
+would mean carrying logic for a transmitter that is absent by design and
+would buy nothing. Enabling it means reflashing the receiver, which
+USB-C already serves (§14).
 
 Consequences worth stating plainly:
 
@@ -1520,11 +1514,6 @@ transmitter has no receive path at all
 ([`arrival-tracking.md`](arrival-tracking.md)). Every packet on the air
 is a measurement report, which is why the list above is the whole
 protocol rather than one of several frame types.
-
-One thing cannot change without reflashing every unit in the system:
-the **device ID** of each transmitter, including the one reserved for
-the indoor unit (§19). Nothing can be assigned over the air, so this
-constraint does not go away on its own.
 
 ### Why the Packet Has This Shape
 
@@ -1573,40 +1562,44 @@ constraint does not go away on its own.
     properties, and a home-made one would trade those for a problem
     nobody has observed here.
 
-### How a Transmitter Learns Which Unit It Is — Unresolved
+### How a Transmitter Learns Which Unit It Is
 
 Sensors are discovered at boot (§8), but identity is not discoverable.
 The two outdoor units are the same board carrying the same SHT45 at the
-same address, so nothing on the bus distinguishes them — and each needs
-its own device ID and its own interval (§19). Four ways to close it, in
-order of what they cost:
+same address, so nothing on the bus distinguishes them, and a
+transmitter never receives ([`arrival-tracking.md`](arrival-tracking.md)),
+so nothing can be assigned over the air either.
 
--   **The nRF52840's factory `DEVICEID`**, looked up in a table compiled
-    into the shared image. No hardware, no standing current, nothing to
-    assemble wrong. The table must be edited if a board is replaced.
--   **A strap pad to GND**, read once at boot with the internal pull-up
-    enabled and the pull-up then disabled, so nothing stands. Survives a
-    firmware reflash and identifies the *enclosure* rather than the
-    board. One pad is reserved for this in
-    [`transmitter-wiring.md`](transmitter-wiring.md).
--   **A compile-time define per unit.** Cheapest to write and the one
-    that breaks §8's single-image property.
--   **Written over USB-C at commissioning**, through the same serial
-    command interface §14 already specifies, and stored beside the
-    calibration data (§15). No pad, no table, and the single-image
-    property survives — at the price of a cable per unit before it goes
-    outside, and of identity living in flash that a reflash must not
-    erase.
+**Identity is compiled in, from a unit table every firmware shares.**
+`firmware/shared/units.h` has one row per transmitter — its name, its
+output power, and whether it is built — so the receiver knows every
+unit from the same definition the transmitters use. A unit's ID is its
+row's index. The transmitter source holds that index
+(`firmware/tx/unit_config.h`), set before each upload, and a build whose
+index has no row fails. The interval is derived from the ID (§19). The
+user chose this on 2026-12-14.
 
-Undecided, but **bounded**: a transmitter never receives
-([`arrival-tracking.md`](arrival-tracking.md)), so there is no
-assign-over-the-air option to wait for. Identity has to be resolved
-before a unit is sealed into its enclosure.
+**Rows are only ever appended.** An ID is a position, so moving or
+deleting a row renumbers a unit, and that costs reflashing it and the
+receiver. A retired unit keeps its row, and the indoor unit holds its
+ID through its row although it is not built (§19).
 
-Until then every transmitter sends **unit ID 0**, runs on the 300 s
-interval and transmits at the radio driver's 0 dBm — enough while there
-is no receiver to tell the units apart. Settling identity means
-reflashing every transmitter.
+The cost is one build per unit, and a wrong index gives two units the
+same ID, which the receiver would merge into one stream. The
+transmitter's boot log names the unit from its row, so a wrong index
+shows at the serial monitor right after the upload.
+
+The other three options lost:
+
+-   **The nRF52840's factory `DEVICEID`**, looked up in the table. It is
+    the same table plus a column: every board's ID has to be read and
+    entered, a board missing from the table needs a path of its own, and
+    a replacement board means a table edit.
+-   **A strap pad to GND.** One reserved pad gives two states, and there
+    are three units.
+-   **Written over USB-C at commissioning.** It needs the command
+    interface §14 only sketches, and identity would then live in flash
+    that a reflash must not erase.
 
 ### Regulatory — Not Yet Checked
 
@@ -1732,9 +1725,11 @@ sensor module's rail** (§8), and it **measures its own pack voltage**
 (§20).
 
 **Built today: two outdoor transmitters and the receiver.** The indoor
-transmitter and its barometer are specified here but not implemented,
-and the receiver will enable it with a compile-time switch (§19). Until
-that unit exists the system reports temperature and humidity only.
+transmitter and its barometer are specified here but not implemented;
+its ID is reserved as row 2 of the unit table (§20), and the receiver
+will enable it with that row's `built` flag, a compile-time switch
+(§19). Until that unit exists the system reports temperature and
+humidity only.
 
 The architecture prioritizes **low standby consumption, minimal hardware
 complexity, long battery life, and reliable scheduled radio operation**

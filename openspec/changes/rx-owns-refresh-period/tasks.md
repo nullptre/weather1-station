@@ -15,7 +15,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 1. Reasoning in `_spec/`
 
-- [ ] 1.1 In `_spec/receiver-display.md`, rewrite the first paragraph of "When the Panel
+- [x] 1.1 In `_spec/receiver-display.md`, rewrite the first paragraph of "When the Panel
   Refreshes". It says:
   - **Once per refresh period, 300 s whatever the cycle interval, by the user's choice of
     2026-12-14.**

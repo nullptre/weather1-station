@@ -17,6 +17,11 @@ context: |
   _spec/ as part of the change; design.md keeps only what concerns the change itself.
   Full rule: .claude/rules/trace-to-the-reasoning.md
 
+  Verification is automated by default: native tests, builds, static_asserts. Plan a bench
+  task for the user only when no automated check can answer it and its result decides later
+  work or catches a serious failure normal use would not reveal; its first line names which.
+  Full rule: .claude/rules/manual-checks-earn-their-place.md
+
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
 # Example:

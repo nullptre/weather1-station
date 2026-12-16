@@ -88,7 +88,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 2. The large font
 
-- [ ] 2.1 Generate `firmware/shared/font_large.cpp` as design.md's "The fonts" says:
+- [x] 2.1 Generate `firmware/shared/font_large.cpp` as design.md's "The fonts" says:
   - First check the recipe. Regenerate `font_digits.cpp`'s table with the same script and
     confirm that it matches byte for byte.
   - Then generate `FONT_DEJAVU_80X102` at em 134. Its set is `+`, `-` and `.`, then `0`

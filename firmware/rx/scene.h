@@ -69,8 +69,8 @@ void sceneCompose(const SceneInput &in, SceneText *out);
 // The values, as the panel shows them (_spec/receiver-display.md,
 // "Resolution" and "The Diagnostics Table"):
 //
-//   sceneTenths   hundredths of a degree to tenths, half away from zero, with
-//                 no minus sign on a value that rounds to zero: 2485 -> "24.9"
+//   sceneTenths   hundredths of a degree to tenths, half away from zero, signed
+//                 unless it rounds to zero: 2485 -> "+24.9", -4 -> "0.0"
 //   scenePercent  hundredths of %RH clamped to 0-100, then to a whole percent,
 //                 half away from zero: 5650 -> "57"
 //   sceneVolts    millivolts to volts with two decimals: 4034 -> "4.03"

@@ -117,7 +117,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
   Verify: `pio run -e rx`, `-e tx` and `-e experiments-rx` build, and
   `pio test -e native` passes.
-- [ ] 3.2 In `firmware/rx/scene.cpp`, make `sceneTenths()` sign every value that does not
+- [x] 3.2 In `firmware/rx/scene.cpp`, make `sceneTenths()` sign every value that does not
   round to zero, as design.md's "The scene" says, and update its comment in `scene.h`.
 
   In `test/test_scene/test_scene.cpp`:

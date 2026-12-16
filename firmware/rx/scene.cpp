@@ -25,8 +25,8 @@ static bool hasSht45(const Packet &p) {
 void sceneTenths(int16_t hundredths, char *buf, size_t cap) {
     const int32_t magnitude = hundredths < 0 ? -(int32_t)hundredths : hundredths;
     const int32_t tenths    = (magnitude + 5) / 10;
-    snprintf(buf, cap, "%s%ld.%ld", hundredths < 0 && tenths != 0 ? "-" : "",
-             (long)(tenths / 10), (long)(tenths % 10));
+    const char   *sign      = tenths == 0 ? "" : hundredths < 0 ? "-" : "+";
+    snprintf(buf, cap, "%s%ld.%ld", sign, (long)(tenths / 10), (long)(tenths % 10));
 }
 
 void scenePercent(int16_t hundredths, char *buf, size_t cap) {

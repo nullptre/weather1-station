@@ -50,7 +50,7 @@ static void test_two_candidates_show_the_colder_with_its_own_humidity() {
     heard(1, 980, 7000);
     sceneCompose(in, &text);
     TEST_ASSERT_EQUAL_INT8(1, text.shown);
-    TEST_ASSERT_EQUAL_STRING("9.8", text.temperature);
+    TEST_ASSERT_EQUAL_STRING("+9.8", text.temperature);
     TEST_ASSERT_EQUAL_STRING("70", text.humidity);
 }
 
@@ -82,7 +82,7 @@ static void test_the_choice_is_made_again_at_every_refresh() {
     in.units[0].packet.temperature = 950;
     sceneCompose(in, &text);
     TEST_ASSERT_EQUAL_INT8(0, text.shown);
-    TEST_ASSERT_EQUAL_STRING("9.5", text.temperature);
+    TEST_ASSERT_EQUAL_STRING("+9.5", text.temperature);
     TEST_ASSERT_EQUAL_STRING("61", text.humidity);
 }
 
@@ -117,12 +117,23 @@ static void test_every_transmitter_silent_shows_placeholders_not_old_values() {
 
 // --- Resolution of the large reading -------------------------------------------
 
-static void test_temperatures_round_to_tenths_half_away_from_zero() {
-    TEST_ASSERT_EQUAL_STRING("24.9", formatted(sceneTenths, 2485));
+static void test_temperatures_round_to_tenths_half_away_from_zero_and_are_signed() {
+    TEST_ASSERT_EQUAL_STRING("+24.9", formatted(sceneTenths, 2485));
     TEST_ASSERT_EQUAL_STRING("-0.1", formatted(sceneTenths, -5));
     TEST_ASSERT_EQUAL_STRING("0.0", formatted(sceneTenths, -4));
+    TEST_ASSERT_EQUAL_STRING("0.0", formatted(sceneTenths, 4));
+    TEST_ASSERT_EQUAL_STRING("+0.1", formatted(sceneTenths, 5));
     TEST_ASSERT_EQUAL_STRING("-12.3", formatted(sceneTenths, -1234));
     TEST_ASSERT_EQUAL_STRING("-45.0", formatted(sceneTenths, -4500));
+}
+
+static void test_the_table_agrees_with_the_large_reading() {
+    heard(0, 1234, 6100);
+    sceneCompose(in, &text);
+    TEST_ASSERT_EQUAL_INT8(0, text.shown);
+    TEST_ASSERT_EQUAL_STRING("+12.3", text.temperature);
+    // The row's °C field: label, V, dBm, packet and age come first.
+    TEST_ASSERT_EQUAL_STRING_LEN(" +12.3", text.row[0] + 3 + 5 + 5 + 9 + 6, 6);
 }
 
 static void test_humidity_beyond_the_range_is_clamped() {
@@ -142,7 +153,7 @@ static void test_the_header_and_a_marked_row_line_up() {
     heard(0, 2485, 5650, 45);
     sceneCompose(in, &text);
     TEST_ASSERT_EQUAL_STRING("       V  dBm   packet   age    \x7F" "C", text.header);
-    TEST_ASSERT_EQUAL_STRING("TX0 4.03  -21   123456  45 s  24.9 <", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("TX0 4.03  -21   123456  45 s +24.9 <", text.row[0]);
 }
 
 static void test_a_unit_never_heard_shows_dashes_throughout() {
@@ -155,7 +166,7 @@ static void test_a_left_out_pack_voltage_shows_dashes_and_the_rest() {
     heard(0, 1240, 6100, 45);
     in.units[0].packet.mask = PACKET_HAS_TEMPERATURE | PACKET_HAS_HUMIDITY;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("TX0   --  -21   123456  45 s  12.4 <", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("TX0   --  -21   123456  45 s +12.4 <", text.row[0]);
 }
 
 static void test_a_packet_without_the_sht45_values_shows_dashes_for_its_temperature() {
@@ -303,8 +314,8 @@ static void test_a_value_wider_than_its_column_shifts_only_its_own_row() {
     heard(1, 2485, 5650, 45);
     in.units[0].packet.sequence = 1234567890;
     sceneCompose(in, &text);
-    TEST_ASSERT_EQUAL_STRING("TX0 4.03  -211234567890  45 s  24.9 <", text.row[0]);
-    TEST_ASSERT_EQUAL_STRING("TX1 4.03  -21   123456  45 s  24.9", text.row[1]);
+    TEST_ASSERT_EQUAL_STRING("TX0 4.03  -211234567890  45 s +24.9 <", text.row[0]);
+    TEST_ASSERT_EQUAL_STRING("TX1 4.03  -21   123456  45 s +24.9", text.row[1]);
 }
 
 int main() {
@@ -316,7 +327,8 @@ int main() {
     RUN_TEST(test_equal_temperatures_go_to_the_lower_id);
     RUN_TEST(test_an_unbuilt_unit_is_never_a_candidate);
     RUN_TEST(test_every_transmitter_silent_shows_placeholders_not_old_values);
-    RUN_TEST(test_temperatures_round_to_tenths_half_away_from_zero);
+    RUN_TEST(test_temperatures_round_to_tenths_half_away_from_zero_and_are_signed);
+    RUN_TEST(test_the_table_agrees_with_the_large_reading);
     RUN_TEST(test_humidity_beyond_the_range_is_clamped);
     RUN_TEST(test_humidity_rounds_to_a_whole_percent);
     RUN_TEST(test_the_header_and_a_marked_row_line_up);

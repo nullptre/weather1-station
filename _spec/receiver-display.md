@@ -3,17 +3,17 @@
 The e-paper panel is the receiver's whole interface. It has no buttons
 and no status LED (`hardware-architecture.md` §12, §13), so whatever the
 receiver knows that a person should see is on the panel or nowhere. What
-it shows is the user's choice of 2026-12-14; this document is the
-reasoning behind it. The requirements are the `rx-display` capability in
-OpenSpec.
+it shows is the user's choice of 2026-12-14 and 2026-12-16; this
+document is the reasoning behind it. The requirements are the
+`rx-display` capability in OpenSpec.
 
 The panel has three parts over a background pattern: one large reading,
 a diagnostics table, and a line of link counters.
 
 ## The Large Reading — the Coldest Transmitter
 
-**One row of large digits shows one transmitter's temperature and
-humidity: the candidate reading the lowest temperature.** The errors
+**The large reading shows one transmitter's temperature and humidity:
+the candidate reading the lowest temperature.** The errors
 an outdoor placement adds run warm — a unit in sun, or near a wall that
 stored the day's heat, reads high — so of two units the colder is the
 better estimate of the air.
@@ -29,18 +29,19 @@ candidates.** Otherwise a dead unit's last cold reading would win
 forever, and a unit that stopped at dawn would still be shown at noon.
 Two intervals let one lost packet pass without changing the choice.
 
-**Both values must be present**, since the row shows a pair: a packet
-that left out the SHT45's values (`hardware-architecture.md` §20) makes
-its unit no candidate. A tie goes to the lower unit ID, and the choice
-is made again at every refresh. With no candidate the row shows `--.-`
-and `--`, never an old value, which in the large font would read as
-current.
+**Both values must be present**, since the reading shows a pair: a
+packet that left out the SHT45's values (`hardware-architecture.md` §20)
+makes its unit no candidate. A tie goes to the lower unit ID, and the
+choice is made again at every refresh. With no candidate the reading
+shows `--.-` and `--`, never an old value, which in the large font would
+read as current.
 
 **No hysteresis yet.** Two units within a tenth of a degree can trade
-places from one refresh to the next, and the large row then alternates
-between them, the table's marker moving with it. Every refresh still
-shows a true reading, but it may read as flicker. It is to be watched
-once both outdoor units run, and a margin added only if it shows.
+places from one refresh to the next, and the large reading then
+alternates between them, the table's marker moving with it. Every
+refresh still shows a true reading, but it may read as flicker. It is to
+be watched once both outdoor units run, and a margin added only if it
+shows.
 
 ## Resolution
 
@@ -50,47 +51,75 @@ step the sensor stands behind.
 
 **Humidity as a whole percent.** The SHT45's typical humidity accuracy
 is ±1.0 %RH (the same datasheet, Table 1), so a tenth of a percent would
-show a digit the sensor cannot vouch for. Whole percent also frees width
-in the reading row.
+show a digit the sensor cannot vouch for. Whole percent also keeps the
+humidity narrow, which leaves the table room beside it.
 
 **Humidity is clamped to 0–100 %RH for display.** The packet carries it
 unclamped so that calibration sees the near-saturation readings
 (`hardware-architecture.md` §20); the panel clamps afterwards, as the
 datasheet advises for anyone not using the values outside the physical
-range. Both values round half away from zero, and a temperature that
-rounds to zero shows no minus sign.
+range. Both values round half away from zero.
+
+**Every temperature carries its sign, by the user's choice of
+2026-12-16:** `+` above zero and `−` below, in the large reading and the
+table alike. A value that rounds to zero shows `0.0` with no sign, since
+it is neither above nor below freezing. The table follows the same
+rule, so the shown unit's column reads exactly as the large reading
+does.
+
+**The large reading's minus is the minus sign, U+2212, not the
+hyphen.** With every value signed, `+` and `−` take turns in one place.
+DejaVu's hyphen is half the plus's width and sits 5 rows below its bar,
+so it would look like a different weight.
 
 ## How Large the Reading Is
 
-**One row, by the user's choice of 2026-12-14.** Stacking the
-temperature over the humidity would have made the digits about 53 px
-tall. The user kept them side by side.
+**The temperature is twice the humidity's size, by the user's choice of
+2026-12-16**, replacing the one row of equal digits chosen on
+2026-12-14. The temperature's digits are 80 × 102 px, DejaVu Sans Mono
+at em 134; the humidity's stay 40 × 51 px at em 67.
 
-**The width sets the size.** The row has to hold `-45.0°C` and `100%`
-across the 378 px between the margins. A DejaVu Sans Mono cell is about
-0.6 em wide and 0.76 em tall, so it is the width that caps the digits'
-height: they are the largest at which that widest pair fits.
+**At that size the temperature takes the panel's width.** `-45.0` is
+342 of the 378 px between the margins. The humidity goes under it, at
+the left margin, and the table beside the humidity.
 
-**The units are half the digits' height, top-aligned**, so the width
-they give up goes to the digits. They are not text-sized: on
+**The humidity's `%` is half its digits' height, top-aligned**, so the
+width it gives up goes to the digits. It is not text-sized: on
 `experiments-rx`, 11 px units beside 30 px digits read as a footnote.
 
-**At least 12 px between the readings.** The earlier reading font ran
-its two readings together at a 5 px gap, and 16 px read clearly. The
-floor binds only at `100%`: at two-digit humidities the field's blank
-leading cell adds a whole digit cell to the gap.
+**The temperature's `°C` is a quarter of its digits' height**, the
+user's choice from rendered previews, made knowing that lesson. At half
+height, as the `%` is, `-45.0°C` would need 422 px, and its `C` would
+fall wholly off the panel. The alternatives were `°` alone, inside the
+margin, and digits at 1.76× (em 118) with `°C` at half height. The
+chosen `°C` is the humidity's unit font, em 34, and ends at x = 395:
+inside the right margin's 11 px, but on the panel.
 
 ## The Diagnostics Table
 
-In the text font: one row per built transmitter, labelled by its unit
-ID, then one row for the receiver. The units of each column sit in its
-header, which keeps the rows narrow.
+In the text font: one column per built transmitter, headed by its unit
+ID, then one for the receiver, and one row each labelled `V`, `dBm`,
+`pkt`, `age` and `°C`. The units sit in the labels, which keeps the
+columns narrow.
 
-**A transmitter's row** gives its last packet's pack voltage, RSSI and
-packet number, the time since it was heard, and its own temperature. The
-row of the unit shown large carries a marker, so the large reading
-always says whose it is. A value the unit did not send shows `--`, and a
-unit not heard since boot shows `--` throughout.
+**The table is vertical, by the user's choice of 2026-12-16.** A row per
+unit was 36 columns, 324 px. The humidity takes 144 px at the left
+margin, and with the boxes kept 10 px apart 216 px remain beside it: 24
+columns, which a column per unit fills at 6 characters each.
+
+**It holds the units built today.** A column for the Indoor unit would
+make the table 31 columns, 279 px, and run it into the humidity. The
+user chose that a third built transmitter fails the receiver's build,
+so the change that builds Indoor re-plans the layout knowing what it
+needs.
+
+**A transmitter's column** gives its last packet's pack voltage, RSSI
+and packet number, the time since it was heard, and its own
+temperature. The column of the unit shown large is marked by a `<`
+before its ID, so the large reading always says whose it is; `<TX0`
+fits the ID's field, so a marked table is as wide as an unmarked one. A
+value the unit did not send shows `--`, and a unit not heard since boot
+shows `--` throughout.
 
 -   The pack voltage is the cells' state, which nothing else reports.
 -   The RSSI is the link's margin, and the packet number shows losses as
@@ -100,20 +129,20 @@ unit not heard since boot shows `--` throughout.
 -   The unit's own temperature puts both units side by side, which is
     how one reading warm shows itself.
 
-**The receiver's row** follows under the same column labels:
+**The receiver's column** follows in the same rows, its `°C` blank:
 
 -   **Its V is the regulated 3.3 V rail, not its pack.** The receiver
     cannot measure its pack: it has no divider, and the rail stays flat
     until the pack is nearly gone (`hardware-architecture.md` §12). The
     rail is what it can measure, and the user chose to show it under the
     same label as the transmitters' pack voltage.
--   **The noise floor stands as its signal**, in the RSSI column: the
+-   **The noise floor stands as its signal**, in the `dBm` row: the
     channel with nobody transmitting, which tells a weak transmitter
     from a noisy channel.
--   Its uptime, which keeps counting across the 48.5-day tick wrap
-    (`lessons-learned/time-is-counted-in-ticks.md`).
--   **USB or BAT**, because on USB the rail is not the pack's and the
-    receiver's power behaviour is not representative.
+-   Its uptime, in the `pkt` row, which keeps counting across the
+    48.5-day tick wrap (`lessons-learned/time-is-counted-in-ticks.md`).
+-   **USB or BAT**, in the `age` row, because on USB the rail is not the
+    pack's and the receiver's power behaviour is not representative.
 
 **The last line counts, since boot**, packets accepted, predicted
 windows that ended without their unit's packet, and packets that failed
@@ -124,23 +153,27 @@ packet exists to measure (§20).
 margin, by the user's choice of 2026-12-14** over keeping the labels at
 the left margin. The counters are the last line, their ink as far above
 the bottom edge as the side margins are wide, and the table sits
-directly above them, growing upward by a row when a unit is built. The
-space under the reading is left for data a later change adds, in a box
-of its own. It is 101 px tall with two units built and 79 px with every
-unit built, and a later change should plan for the 79 px.
+directly above them, its header level with the humidity's top. The
+space under the humidity is left for data a later change adds, in a box
+of its own: about 150 × 60 px with 10 px clear of every box.
 
 **The columns are sized to the values the hardware produces, not to
-their C types**, each as wide as its widest such value with one space
-before it:
+their C types**, each 6 characters with one space before it, which
+holds the widest such value:
 
 -   The pack voltage stays under about 7.2 V: a 1:2 divider into the
     SAADC's 3.6 V full scale (`transmitter-wiring.md`).
 -   The RSSI is −138 to −11 dBm, the span of the CC1101's register.
--   The temperature is −45.0 to 130.0 °C, the span of the SHT45's
+-   The temperature is −45.0 to +130.0 °C, the span of the SHT45's
     conversion.
--   The values that grow with time are capped: the packet number and
-    the uptime at 8 characters, `999d 23h` (2.7 years), and the age at
-    `999 d`. Past a cap, only that row shifts right.
+-   The values that grow with time are capped. The packet number holds
+    6 digits: the transmitter counts from 0 at every boot, so that is
+    347 days at the bench's 30 s and 9.5 years at 300 s. The uptime
+    reads `5h07m`, then `12d05h`, then whole days, since `100d00h`
+    would not fit and past 100 days the hours tell nobody anything. The
+    age holds up to `999 d`.
+-   Past a cap, a value takes the space before it, and anything wider
+    shifts the rest of its line. No other line moves.
 
 **The counters are unpadded and right-aligned.** A label moves only
 when a count to its right gains a digit, which happens a handful of

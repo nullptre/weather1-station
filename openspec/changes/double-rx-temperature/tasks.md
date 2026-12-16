@@ -14,7 +14,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 1. Reasoning in `_spec/`
 
-- [ ] 1.1 In `_spec/receiver-display.md`, rewrite "How Large the Reading Is". It says:
+- [x] 1.1 In `_spec/receiver-display.md`, rewrite "How Large the Reading Is". It says:
   - **The temperature is twice the humidity's size, by the user's choice of 2026-12-16.**
     That replaces the one row of equal digits chosen on 2026-12-14. The temperature's
     digits are 80 × 102 px, DejaVu Sans Mono at em 134; the humidity's stay 40 × 51 px
@@ -57,7 +57,7 @@ commit holds these planning artifacts, as the earlier changes' did.
     the headings the spec's `Reasoning:` lines name.
   - `grep -n "row" _spec/receiver-display.md` finds no stale mention of the reading row.
   - `grep -n "12 px" _spec/receiver-display.md` finds nothing.
-- [ ] 1.2 In the same file, rewrite "The Diagnostics Table" for the vertical table. It
+- [x] 1.2 In the same file, rewrite "The Diagnostics Table" for the vertical table. It
   says:
   - **The table turns vertical, by the user's choice of 2026-12-16:** a column per unit,
     and rows labelled `V`, `dBm`, `pkt`, `age` and `°C`. A row per unit was 36 columns,

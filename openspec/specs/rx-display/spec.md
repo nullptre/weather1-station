@@ -3,12 +3,13 @@
 ## Purpose
 
 What the receiver's e-paper panel shows and when it refreshes: the one transmitter whose
-reading is drawn large, how it is chosen and how large it is drawn, the diagnostics table
-and link counters at the bottom of the panel, the refresh rules that keep the panel alive
-and out of the radio's way, and the background: a random pattern drawn afresh at every
-refresh, with each piece of text on a blank box, in a polarity that alternates from one
-refresh to the next. Its reasoning is in `_spec/receiver-display.md` and
-`_spec/hardware-architecture.md` §11, §12 and §20.
+reading is drawn large and how it is chosen, its temperature drawn above its humidity at
+twice the humidity's size; every temperature shown with its sign; the diagnostics table,
+a column per unit beside the humidity, and the link counters at the bottom of the panel;
+the refresh rules that keep the panel alive and out of the radio's way; and the
+background: a random pattern drawn afresh at every refresh, with each piece of text on a
+blank box, in a polarity that alternates from one refresh to the next. Its reasoning is in
+`_spec/receiver-display.md` and `_spec/hardware-architecture.md` §11, §12 and §20.
 
 ## Requirements
 

@@ -1,6 +1,5 @@
-// DejaVu Sans Mono rasterised at em 67 to 40 x 51 pixels, the digits, minus
-// sign and decimal point of a reading: the receiver's large reading, whose units
-// are in font_units.cpp.
+// DejaVu Sans Mono rasterised at em 67 to 40 x 51 pixels, the digits and the
+// hyphen of the receiver's humidity, whose unit is in font_units.cpp.
 //
 // Provenance: DejaVu Sans Mono 2.35, the copy matplotlib 3.11.2 ships,
 // rasterised with Pillow 13.0.0. The same typeface as font.cpp.
@@ -23,14 +22,13 @@
 // How to regenerate: font_reading.cpp's recipe, with these differences. (The
 // same tools regenerate font_reading.cpp's table byte for byte.)
 //
-//   - The set is '-', '.' and '0' through '9', 12 glyphs in code order.
+//   - The set is '-' and '0' through '9', 11 glyphs in code order. The '-' is
+//     the hyphen: the humidity is never signed, so it draws only "--".
 //   - The em is 67, so the cell is the advance, 40 px (40.34 at em 67), and
 //     the ink box over the set, 51 rows with the baseline 50 rows down. The
 //     ink over the set spans x = 3..36. Why em 67:
 //     _spec/receiver-display.md, "How Large the Reading Is".
-//   - The decimal point's ink, 8 px wide, is moved to start 3 px from the
-//     cell's left edge, and the point advances DIGITS_POINT_ADVANCE, 14 px:
-//     its ink and 3 px either side, as in font_reading.cpp.
+//   - There is no decimal point, so every glyph advances the full cell.
 //
 // The round digits overshoot one row at each end: they start on the cell's top
 // row and end on the baseline's, while flat tops start one row lower and flat
@@ -95,60 +93,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 
-	// @255 '.' (40 pixels wide)
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x1F, 0xE0, 0x00, 0x00, 0x00, //    ########                             
-	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
-
-	// @510 '0' (40 pixels wide)
+	// @255 '0' (40 pixels wide)
 	0x00, 0x00, 0xFF, 0x00, 0x00, //                 ########                
 	0x00, 0x07, 0xFF, 0xE0, 0x00, //              ##############             
 	0x00, 0x0F, 0xFF, 0xF0, 0x00, //             ################            
@@ -201,7 +146,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x00, 0x07, 0xFF, 0xE0, 0x00, //              ##############             
 	0x00, 0x00, 0xFF, 0x00, 0x00, //                 ########                
 
-	// @765 '1' (40 pixels wide)
+	// @510 '1' (40 pixels wide)
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 	0x00, 0x00, 0xFF, 0xC0, 0x00, //                 ##########              
 	0x00, 0x1F, 0xFF, 0xC0, 0x00, //            ###############              
@@ -254,7 +199,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x00, 0x7F, 0xFF, 0xFF, 0xF0, //          ###########################    
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 
-	// @1020 '2' (40 pixels wide)
+	// @765 '2' (40 pixels wide)
 	0x00, 0x03, 0xFF, 0x80, 0x00, //               ###########               
 	0x00, 0x7F, 0xFF, 0xF0, 0x00, //          ###################            
 	0x03, 0xFF, 0xFF, 0xFC, 0x00, //       ########################          
@@ -307,7 +252,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x07, 0xFF, 0xFF, 0xFF, 0xF8, //      ################################   
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 
-	// @1275 '3' (40 pixels wide)
+	// @1020 '3' (40 pixels wide)
 	0x00, 0x0F, 0xFF, 0x00, 0x00, //             ############                
 	0x01, 0xFF, 0xFF, 0xE0, 0x00, //        ####################             
 	0x07, 0xFF, 0xFF, 0xF8, 0x00, //      ########################           
@@ -360,7 +305,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x03, 0xFF, 0xFF, 0xE0, 0x00, //       #####################             
 	0x00, 0x1F, 0xFF, 0x00, 0x00, //            #############                
 
-	// @1530 '4' (40 pixels wide)
+	// @1275 '4' (40 pixels wide)
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 	0x00, 0x00, 0x03, 0xFC, 0x00, //                       ########          
 	0x00, 0x00, 0x07, 0xFC, 0x00, //                      #########          
@@ -413,7 +358,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x00, 0x00, 0x01, 0xFC, 0x00, //                        #######          
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 
-	// @1785 '5' (40 pixels wide)
+	// @1530 '5' (40 pixels wide)
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 	0x03, 0xFF, 0xFF, 0xFF, 0x80, //       ###########################       
 	0x03, 0xFF, 0xFF, 0xFF, 0x80, //       ###########################       
@@ -466,7 +411,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x07, 0xFF, 0xFF, 0xC0, 0x00, //      #####################              
 	0x00, 0x3F, 0xFE, 0x00, 0x00, //           #############                 
 
-	// @2040 '6' (40 pixels wide)
+	// @1785 '6' (40 pixels wide)
 	0x00, 0x00, 0x3F, 0xE0, 0x00, //                   #########             
 	0x00, 0x01, 0xFF, 0xFE, 0x00, //                ################         
 	0x00, 0x07, 0xFF, 0xFF, 0x00, //              ###################        
@@ -519,7 +464,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x00, 0x07, 0xFF, 0xF0, 0x00, //              ###############            
 	0x00, 0x00, 0xFF, 0x80, 0x00, //                 #########               
 
-	// @2295 '7' (40 pixels wide)
+	// @2040 '7' (40 pixels wide)
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 	0x0F, 0xFF, 0xFF, 0xFF, 0xF0, //     ################################    
 	0x0F, 0xFF, 0xFF, 0xFF, 0xF0, //     ################################    
@@ -572,7 +517,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x00, 0x3F, 0xC0, 0x00, 0x00, //           ########                      
 	0x00, 0x00, 0x00, 0x00, 0x00, //                                         
 
-	// @2550 '8' (40 pixels wide)
+	// @2295 '8' (40 pixels wide)
 	0x00, 0x01, 0xFF, 0x80, 0x00, //                ##########               
 	0x00, 0x0F, 0xFF, 0xF0, 0x00, //             ################            
 	0x00, 0x3F, 0xFF, 0xFC, 0x00, //           ####################          
@@ -625,7 +570,7 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 	0x00, 0x0F, 0xFF, 0xF0, 0x00, //             ################            
 	0x00, 0x01, 0xFF, 0x80, 0x00, //                ##########               
 
-	// @2805 '9' (40 pixels wide)
+	// @2550 '9' (40 pixels wide)
 	0x00, 0x01, 0xFF, 0x00, 0x00, //                #########                
 	0x00, 0x0F, 0xFF, 0xE0, 0x00, //             ###############             
 	0x00, 0x3F, 0xFF, 0xF8, 0x00, //           ###################           
@@ -680,28 +625,10 @@ const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT
 };
 
 // The characters the table carries, in table order.
-static const char DIGITS_CHARS[] = "-.0123456789";
+static const char DIGITS_CHARS[] = "-0123456789";
 static_assert(sizeof(DIGITS_CHARS) - 1 == DIGITS_GLYPHS,
               "DIGITS_CHARS must list one character per glyph in FONT_DEJAVU_40X51");
 
-// Each glyph's advance, in table order: the cell width, except the point's.
-static const uint8_t DIGITS_ADVANCES[] = {
-    DIGITS_WIDTH,          // '-'
-    DIGITS_POINT_ADVANCE,  // '.'
-    DIGITS_WIDTH,          // '0'
-    DIGITS_WIDTH,          // '1'
-    DIGITS_WIDTH,          // '2'
-    DIGITS_WIDTH,          // '3'
-    DIGITS_WIDTH,          // '4'
-    DIGITS_WIDTH,          // '5'
-    DIGITS_WIDTH,          // '6'
-    DIGITS_WIDTH,          // '7'
-    DIGITS_WIDTH,          // '8'
-    DIGITS_WIDTH,          // '9'
-};
-static_assert(sizeof(DIGITS_ADVANCES) == DIGITS_GLYPHS,
-              "DIGITS_ADVANCES must give one advance per glyph in FONT_DEJAVU_40X51");
-
-const Font FONT_DIGITS = {FONT_DEJAVU_40X51, DIGITS_CHARS, DIGITS_ADVANCES,
+const Font FONT_DIGITS = {FONT_DEJAVU_40X51, DIGITS_CHARS, nullptr,
                           DIGITS_WIDTH, DIGITS_HEIGHT, DIGITS_ROW_BYTES,
                           DIGITS_BASELINE};

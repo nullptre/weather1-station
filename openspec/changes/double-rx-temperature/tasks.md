@@ -190,7 +190,7 @@ commit holds these planning artifacts, as the earlier changes' did.
   - `pio run -e rx` builds and `pio test -e native` passes.
   - Temporarily marking `UNITS[2]` built fails the `rx` build on the table-versus-humidity
     assert. Revert afterwards.
-- [ ] 4.2 Remove the point from `FONT_DIGITS`, which nothing draws any more:
+- [x] 4.2 Remove the point from `FONT_DIGITS`, which nothing draws any more:
   - In `font_digits.cpp`, remove the point's glyph and the advances table. `DIGITS_CHARS`
     becomes `-0123456789`, and the recipe comment names the new set.
   - In `font.h`, `DIGITS_GLYPHS` becomes 11 and `DIGITS_POINT_ADVANCE` goes. Fix the

@@ -3,12 +3,13 @@
 ## Purpose
 
 What the receiver's e-paper panel shows and when it refreshes: the one transmitter whose
-reading is drawn large, how it is chosen and how large it is drawn, the diagnostics table
-and link counters at the bottom of the panel, the refresh rules that keep the panel alive
-and out of the radio's way, and the background: a random pattern drawn afresh at every
-refresh, with each piece of text on a blank box, in a polarity that alternates from one
-refresh to the next. Its reasoning is in `_spec/receiver-display.md` and
-`_spec/hardware-architecture.md` §11, §12 and §20.
+reading is drawn large and how it is chosen, its temperature drawn above its humidity at
+twice the humidity's size; every temperature shown with its sign; the diagnostics table,
+a column per unit beside the humidity, and the link counters at the bottom of the panel;
+the refresh rules that keep the panel alive and out of the radio's way; and the
+background: a random pattern drawn afresh at every refresh, with each piece of text on a
+blank box, in a polarity that alternates from one refresh to the next. Its reasoning is in
+`_spec/receiver-display.md` and `_spec/hardware-architecture.md` §11, §12 and §20.
 
 ## Requirements
 
@@ -18,7 +19,7 @@ Reasoning: `_spec/receiver-display.md` — "The Large Reading — the Coldest Tr
 
 #### Scenario: Two candidates
 - **WHEN** unit 0 last read 12.4 °C and 61 %RH, unit 1 last read 9.8 °C and 70 %RH, and both are candidates
-- **THEN** the large row shows 9.8 °C and 70 %, both from unit 1
+- **THEN** the large reading shows 9.8 °C and 70 %, both from unit 1
 
 #### Scenario: The colder unit has gone quiet
 - **WHEN** the unit with the lower last temperature was last heard more than two of its intervals ago
@@ -30,27 +31,27 @@ Reasoning: `_spec/receiver-display.md` — "The Large Reading — the Coldest Tr
 
 #### Scenario: The choice changes between refreshes
 - **WHEN** at the next refresh the other candidate reads the lower temperature
-- **THEN** the large row shows that unit's temperature and humidity
+- **THEN** the large reading shows that unit's temperature and humidity
 
 #### Scenario: Equal temperatures
 - **WHEN** both candidates read the same temperature
 - **THEN** the unit with the lower ID is shown large
 
 ### Requirement: No candidate shows placeholders
-When no transmitter is a candidate, the large row SHALL show `--.-` for the temperature and `--` for the humidity, and SHALL NOT show a value from an earlier packet.
+When no transmitter is a candidate, the large reading SHALL show `--.-` for the temperature and `--` for the humidity, and SHALL NOT show a value from an earlier packet.
 Reasoning: `_spec/receiver-display.md` — "The Large Reading — the Coldest Transmitter"
 
 #### Scenario: Every transmitter is silent
 - **WHEN** no built unit has been heard within the last two of its intervals
-- **THEN** the large row shows `--.-` and `--`
+- **THEN** the large reading shows `--.-` and `--`
 
 ### Requirement: Resolution of the large reading
-The temperature SHALL be shown to 0.1 °C, rounded half away from zero, with no minus sign on a value that rounds to zero. The humidity SHALL be clamped to 0–100 %RH and shown as a whole percent, rounded half away from zero.
+The temperature SHALL be shown to 0.1 °C, rounded half away from zero. The humidity SHALL be clamped to 0–100 %RH and shown as a whole percent, rounded half away from zero.
 Reasoning: `_spec/receiver-display.md` — "Resolution"; `_spec/hardware-architecture.md` §20 — "Why the Packet Has This Shape"
 
 #### Scenario: Temperatures
 - **WHEN** the temperature is 24.85 °C, −0.05 °C or −0.04 °C
-- **THEN** it reads 24.9, −0.1 or 0.0
+- **THEN** it reads +24.9, −0.1 or 0.0
 
 #### Scenario: Humidity beyond the range
 - **WHEN** the humidity is 119.00 %RH or −6.00 %RH
@@ -60,49 +61,81 @@ Reasoning: `_spec/receiver-display.md` — "Resolution"; `_spec/hardware-archite
 - **WHEN** the humidity is 56.50 %RH
 - **THEN** it reads 57
 
-### Requirement: The large reading is one row of large digits
-The large reading SHALL show the temperature and the humidity side by side on one row, each value right-aligned in its field and followed by its unit. The digits SHALL be the largest that let `-45.0°C` and `100%` fit together between the panel's margins, with a clear gap between them. The units SHALL be about half the digits' height, their tops level with the digits' tops.
+### Requirement: Every temperature carries its sign
+Every temperature the panel shows, in the large reading and in the table, SHALL start with `+` when it rounds above zero and `−` when it rounds below. A temperature that rounds to zero SHALL show no sign. In the large reading the minus SHALL be as wide as the plus and level with its bar.
+Reasoning: `_spec/receiver-display.md` — "Resolution"
+
+#### Scenario: Signs
+- **WHEN** the temperature is 24.85 °C, 0.05 °C, −0.05 °C, 0.04 °C or −0.04 °C
+- **THEN** it reads +24.9, +0.1, −0.1, 0.0 or 0.0
+
+#### Scenario: The table agrees with the large reading
+- **WHEN** the unit shown large last read 12.34 °C
+- **THEN** the large reading shows `+12.3`, and so does that unit's column in the table
+
+#### Scenario: The minus in the large reading
+- **WHEN** the large reading shows −8.4 °C
+- **THEN** its minus is as wide as a plus and level with the plus's bar
+
+### Requirement: The temperature is twice the humidity's size
+The large reading SHALL show the temperature above the humidity, both starting at the left margin. The temperature's digits SHALL be twice as tall and twice as wide as the humidity's, and its round digits SHALL start as far below the top edge as the side margins are wide. Each value SHALL be right-aligned in its field and followed by its unit, the unit's top level with the digits' tops.
 Reasoning: `_spec/receiver-display.md` — "How Large the Reading Is"
 
-#### Scenario: The widest reading
-- **WHEN** the large reading is −45.0 °C and 100 %
-- **THEN** both values and both units are on one row inside the margins, with a clear gap between `°C` and `100`
+#### Scenario: Twice the size
+- **WHEN** any reading is shown
+- **THEN** the temperature's digits are twice as tall and twice as wide as the humidity's, and the humidity is below the temperature
+
+#### Scenario: The widest temperature
+- **WHEN** the temperature is −45.0 °C
+- **THEN** the temperature and its `°C` lie on the panel, on one row
 
 #### Scenario: The units hold still
-- **WHEN** the temperature goes from 9.8 to −12.3 and the humidity from 100 to 7
+- **WHEN** the temperature goes from +9.8 to −12.3 and the humidity from 100 to 7
 - **THEN** `°C` and `%` stay where they were
 
-#### Scenario: Smaller units
-- **WHEN** any reading is shown
-- **THEN** `°C` and `%` are about half as tall as the digits, and their tops are level with the digits' tops
+### Requirement: The temperature's unit is a quarter of its digits
+The temperature's `°C` SHALL be about a quarter of its digits' height. It SHALL reach into the right margin and keep its ink on the panel. The humidity's `%` SHALL be about half its digits' height.
+Reasoning: `_spec/receiver-display.md` — "How Large the Reading Is"
 
-### Requirement: A table row per built transmitter
-Below the large row the panel SHALL show a table with one row per built transmitter, labelled by its unit ID. Each row gives the pack voltage, RSSI and sequence number of the unit's last packet, the time since it was last heard, and its last temperature. The row of the transmitter shown large SHALL be marked. A value the unit has not sent SHALL show as `--`.
+#### Scenario: The units' sizes
+- **WHEN** any reading is shown
+- **THEN** `°C` is about a quarter as tall as the temperature's digits, `%` is about half as tall as the humidity's, and the top of each is level with its digits' tops
+
+#### Scenario: Past the right margin
+- **WHEN** any reading is shown
+- **THEN** `°C` reaches into the right margin and none of its ink is cut off at the panel's edge
+
+### Requirement: A table column per built transmitter
+Beside the humidity the panel SHALL show a table with one column per built transmitter, headed by its unit ID, and one row each, labelled `V`, `dBm`, `pkt`, `age` and `°C`, for the pack voltage, RSSI and sequence number of the unit's last packet, the time since it was last heard, and its last temperature. The column of the transmitter shown large SHALL be marked. A value the unit has not sent SHALL show as `--`.
 Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
 
 #### Scenario: A unit never heard
 - **WHEN** a built unit has not been heard since boot
-- **THEN** every value in its row shows `--`
+- **THEN** every value in its column shows `--`
 
 #### Scenario: Pack voltage left out
 - **WHEN** a unit's last packet left out the pack voltage
-- **THEN** its row's voltage shows `--` and its other values are shown
+- **THEN** its column's voltage shows `--` and its other values are shown
 
-#### Scenario: The marked row
+#### Scenario: The marked column
 - **WHEN** unit 1 is shown large
-- **THEN** unit 1's row is marked and no other row is
+- **THEN** unit 1's column is headed `<TX1` and no other column is marked
 
-### Requirement: A table row for the receiver
-The table SHALL end with a receiver row giving, under the same column labels as the transmitter rows, the receiver's 3.3 V rail voltage, the last noise floor it measured, its uptime, and whether it is running on USB or on its battery.
+### Requirement: A table column for the receiver
+The table SHALL end with a receiver column, headed `RX`, that gives in the transmitters' rows the receiver's 3.3 V rail voltage under `V`, the last noise floor it measured under `dBm`, its uptime under `pkt`, and USB or BAT under `age`. Its `°C` row SHALL be blank. The uptime SHALL read hours and minutes below a day, days and hours below 100 days, and whole days after.
 Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
 
 #### Scenario: On USB
 - **WHEN** USB power is present
-- **THEN** the receiver row says USB and gives the rail voltage under the same label as the transmitters' pack voltage
+- **THEN** the receiver's column says USB and gives the rail voltage in the row of the transmitters' pack voltage
 
 #### Scenario: On the battery
 - **WHEN** USB power is absent
-- **THEN** the receiver row says BAT
+- **THEN** the receiver's column says BAT
+
+#### Scenario: The uptime
+- **WHEN** the receiver has run for 5 h 7 min, for 12 days 5 h, or for 150 days
+- **THEN** its uptime reads `5h07m`, `12d05h` or `150d`
 
 ### Requirement: Uptime survives the tick wrap
 The uptime SHALL keep increasing across the 32-bit tick wrap.
@@ -169,32 +202,32 @@ Reasoning: `_spec/receiver-display.md` — "The Background Alternates"
 - **THEN** it shows black on white
 
 ### Requirement: The diagnostics sit at the bottom
-The link counters SHALL be the panel's last line, their ink ending as far above the bottom edge as the side margins are wide. The table SHALL sit directly above them, with no blank line kept for a unit that is not built. Between the large reading and the table the panel SHALL show only the background pattern.
+The link counters SHALL be the panel's last line, their ink ending as far above the bottom edge as the side margins are wide. The table SHALL sit directly above them, beside the humidity, its header level with the humidity's top. Only the background pattern SHALL show between their boxes and the temperature's. The layout SHALL hold at most two built transmitters, and a third SHALL fail the receiver's build.
 Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
 
 #### Scenario: Two transmitters built
 - **WHEN** units 0 and 1 are built and the Indoor unit is not
-- **THEN** the table shows its header, two transmitter rows and the receiver row directly above the counters, and only the background pattern shows between the large reading and the table
+- **THEN** the table shows its header and five rows, with columns for TX0, TX1 and RX, directly above the counters and beside the humidity, and only the background pattern shows between the boxes of the temperature, the humidity and the table
 
 #### Scenario: Another unit is built
 - **WHEN** a third unit is marked built
-- **THEN** the table gains its row and grows upward by one line, the counters stay where they were, and the table's box stays clear of the reading's boxes
+- **THEN** the `rx` firmware does not build, rather than draw the table into the humidity
 
 ### Requirement: The table is packed against the right margin
-Each table column SHALL be as wide as the widest value it can show, with one space before it: 4 characters for the voltage and the dBm value, 8 for the packet number and the uptime, 5 for the age and the temperature. The table's lines SHALL share one left edge, placed so that a marked row at those widths ends at the right margin.
+The label column SHALL be 3 characters wide. Each unit's column SHALL be 6 characters with one space before it, as wide as the widest of its values: `-138` dBm, packet 999999, an uptime of `99d23h`, an age of `999 d`, a temperature of `+130.0` and the header `<TX0`. The table's lines SHALL share one left edge, placed so that the table ends at the right margin.
 Reasoning: `_spec/receiver-display.md` — "The Diagnostics Table"
 
 #### Scenario: The widest rows
-- **WHEN** both transmitters show 7.20 V, −138 dBm, packet 99999999 and −45.0 °C, TX0 is shown large, heard 0 s ago, and TX1 was heard 999 days ago
-- **THEN** the rows read `TX0 7.20 -138 99999999   0 s -45.0 <`, ending at the right margin, and `TX1 7.20 -138 99999999 999 d -45.0`
+- **WHEN** both transmitters show 7.20 V, −138 dBm and packet 999999, TX0 is shown large at −45.0 °C and was heard 0 s ago, TX1 last read +130.0 °C and was heard 999 days ago, and the receiver shows 3.30 V, −138 dBm, `99d23h` and USB
+- **THEN** the table's lines read `      <TX0    TX1     RX`, `V     7.20   7.20   3.30`, `dBm   -138   -138   -138`, `pkt 999999 999999 99d23h`, `age    0 s  999 d    USB` and `°C   -45.0 +130.0`, and the full lines end at the right margin
 
 #### Scenario: A typical row
-- **WHEN** a marked transmitter row shows 4.09 V, −62 dBm, packet 1117, age `1 s` and −1.4 °C
-- **THEN** each value is right-aligned under its column's label and the row's label starts at the table's left edge
+- **WHEN** TX0 is shown large with 4.09 V, −62 dBm, packet 1117, age `1 s` and +12.3 °C
+- **THEN** each value in its rows is right-aligned under its unit's ID, and each row's label starts at the table's left edge
 
 #### Scenario: A value wider than its column
-- **WHEN** one row's packet number has ten digits
-- **THEN** it takes the space before it, the values after it shift right by one character, and no other row moves
+- **WHEN** TX0's packet number has eight digits
+- **THEN** it takes the space before it, the values after it in its line shift right by one character, and no other line moves
 
 ### Requirement: The counters line is right-aligned
 The counters line SHALL end at the right margin. Its three counts SHALL be unpadded, with two spaces between one count and the next label. The line SHALL fit between the margins up to 9 999 999 packets accepted, 99 999 windows missed and 99 999 packets that failed the CRC.

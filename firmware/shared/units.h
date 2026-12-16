@@ -17,13 +17,21 @@ struct Unit {
 // index, so rows are only ever appended: moving or deleting one renumbers a
 // unit. Why: _spec/hardware-architecture.md §20, "How a Transmitter Learns
 // Which Unit It Is"; the intervals: §19, "Transmission Intervals".
-static const Unit UNITS[] = {
+static constexpr Unit UNITS[] = {
     {"Outdoor 1", CC1101_PATABLE_0DBM, true},
     {"Outdoor 2", CC1101_PATABLE_0DBM, true},
     {"Indoor",    CC1101_PATABLE_0DBM, false},
 };
 
 static const uint8_t UNIT_COUNT = sizeof(UNITS) / sizeof(UNITS[0]);
+
+// The built units from `first` on, counted at compile time.
+constexpr uint8_t unitsBuiltFrom(uint8_t first) {
+    return first == UNIT_COUNT ? 0 : (UNITS[first].built ? 1 : 0) + unitsBuiltFrom(first + 1);
+}
+
+// The receiver's layout is checked against this count.
+static constexpr uint8_t UNITS_BUILT = unitsBuiltFrom(0);
 
 // A unit's interval, in seconds: the cycle interval plus its unit ID.
 constexpr uint32_t unitIntervalS(uint8_t unit_id) {

@@ -4,11 +4,12 @@
 
 // --- The fonts the e-paper driver draws with ----------------------------------
 //
-// Four monospaced bitmap fonts, all DejaVu Sans Mono: a 9 x 16 text font,
+// Five monospaced bitmap fonts, all DejaVu Sans Mono: a 9 x 16 text font,
 // printable ASCII and the degree sign (font.cpp); a 30 x 38 reading font, the
 // characters of a temperature and a humidity with their units, for
-// experiments-rx's readings drawn large (font_reading.cpp); and the pair the
-// receiver draws its large reading in, 40 x 51 digits (font_digits.cpp) and
+// experiments-rx's readings drawn large (font_reading.cpp); and the three the
+// receiver draws its large reading in, 80 x 102 digits for the temperature
+// (font_large.cpp), 40 x 51 digits for the humidity (font_digits.cpp) and
 // 20 x 25 units (font_units.cpp).
 //
 // The panel is one bit per pixel, so there is no anti-aliasing to soften an
@@ -41,20 +42,21 @@
 // same size; the columns past the advance are blank, and drawing only ever
 // sets black pixels, so they never erase the glyph that follows.
 //
-// The receiver's pair is rasterised the same way: the digits at em 67, with
-// the same narrow point advancing DIGITS_POINT_ADVANCE, and the units at em 34,
-// half their size. Both cells' top row is where the round glyphs start, so
-// units drawn at the digits' y have their tops level with the digits'. Why
-// the units are half size and the digits em 67: _spec/receiver-display.md,
-// "How Large the Reading Is".
+// The receiver's fonts are rasterised the same way: the temperature's digits at
+// em 134, with the same narrow point advancing LARGE_POINT_ADVANCE; the
+// humidity's at em 67, with no point; and the units at em 34, half the
+// humidity's digits and a quarter of the temperature's. Every cell's top
+// row is where the round glyphs start, so units drawn at the digits' y have
+// their tops level with the digits'. Why these sizes:
+// _spec/receiver-display.md, "How Large the Reading Is".
 //
 // Storage: each glyph is its cell's rows in order, each row (width + 7) / 8
 // bytes with the leftmost pixel in bit 7 of the first byte, and the glyphs run
 // in the order of the font's character list. That is 32 bytes per glyph and
-// 3072 for the text font, 152 per glyph and 2280 for the reading font, 255 per
-// glyph and 3060 for the digit font, and 75 per glyph and 225 for the unit
-// font. Read with the CPU, never bursted over SPI, so it is fine for them to
-// live in flash.
+// 3072 for the text font, 152 per glyph and 2280 for the reading font, 1020 per
+// glyph and 13 260 for the large font, 255 per glyph and 2805 for the digit
+// font, and 75 per glyph and 225 for the unit font. Read with the CPU, never
+// bursted over SPI, so it is fine for them to live in flash.
 //
 // Each table's declared size is built from its own constants, which its
 // descriptor carries too, so the driver never reads past the end of it: a
@@ -100,13 +102,24 @@ static const uint8_t READING_POINT_ADVANCE = 12;  // the point's 6 px of ink, 3 
 extern const uint8_t FONT_DEJAVU_30X38[READING_GLYPHS * READING_ROW_BYTES * READING_HEIGHT];
 extern const Font    FONT_READING;
 
-// The receiver's digit font: 40 x 51, '-', '.' and '0' through '9'.
-static const uint8_t DIGITS_WIDTH         = 40;
-static const uint8_t DIGITS_HEIGHT        = 51;
-static const uint8_t DIGITS_ROW_BYTES     = 5;
-static const uint8_t DIGITS_BASELINE      = 50;
-static const uint8_t DIGITS_GLYPHS        = 12;
-static const uint8_t DIGITS_POINT_ADVANCE = 14;  // the point's 8 px of ink, 3 px either side
+// The receiver's temperature font: 80 x 102, '+', '-' (the minus sign's
+// glyph), '.' and '0' through '9'.
+static const uint8_t LARGE_WIDTH         = 80;
+static const uint8_t LARGE_HEIGHT        = 102;
+static const uint8_t LARGE_ROW_BYTES     = 10;
+static const uint8_t LARGE_BASELINE      = 100;
+static const uint8_t LARGE_GLYPHS        = 13;
+static const uint8_t LARGE_POINT_ADVANCE = 22;  // the point's 16 px of ink, 3 px either side
+
+extern const uint8_t FONT_DEJAVU_80X102[LARGE_GLYPHS * LARGE_ROW_BYTES * LARGE_HEIGHT];
+extern const Font    FONT_LARGE;
+
+// The receiver's digit font, the humidity's: 40 x 51, '-' and '0' through '9'.
+static const uint8_t DIGITS_WIDTH     = 40;
+static const uint8_t DIGITS_HEIGHT    = 51;
+static const uint8_t DIGITS_ROW_BYTES = 5;
+static const uint8_t DIGITS_BASELINE  = 50;
+static const uint8_t DIGITS_GLYPHS    = 11;
 
 extern const uint8_t FONT_DEJAVU_40X51[DIGITS_GLYPHS * DIGITS_ROW_BYTES * DIGITS_HEIGHT];
 extern const Font    FONT_DIGITS;

@@ -28,14 +28,16 @@ static const uint16_t PITCH   = FONT_HEIGHT + LEADING;
 // Each piece of text sits on a blank box this far past it.
 static const uint16_t BOX_MARGIN = 4;
 
-// The reading sits at the top; the table and the counters at the bottom, laid
-// out up from it: _spec/receiver-display.md, "The Diagnostics Table". The
-// counters' last ink row, the cell's row 14, is MARGIN_X above the bottom edge.
-static const uint16_t READING_Y  = 20;
-static const uint16_t COUNTERS_Y = EPAPER_HEIGHT - MARGIN_X - (FONT_HEIGHT - 1);
+// The temperature sits at the top left, the humidity under it beside the table,
+// and the table and the counters at the bottom, laid out up from it:
+// _spec/receiver-display.md, "How Large the Reading Is" and "The Diagnostics
+// Table". The counters' last ink row, the cell's row 14, is MARGIN_X above the
+// bottom edge, and the temperature's round digits start MARGIN_X below the top.
+static const uint16_t TEMPERATURE_Y = MARGIN_X;
+static const uint16_t COUNTERS_Y    = EPAPER_HEIGHT - MARGIN_X - (FONT_HEIGHT - 1);
 
-// The table's header: one PITCH between its lines, and PITCH + LEADING from its
-// last line to the counters.
+// The table's header, level with the humidity's top: one PITCH between its
+// lines, and PITCH + LEADING from its last line to the counters.
 static const uint16_t TABLE_Y = COUNTERS_Y - LEADING - SCENE_TABLE_LINES * PITCH;
 
 // The table's lines share one left edge, so that the table at its widest
@@ -43,40 +45,46 @@ static const uint16_t TABLE_Y = COUNTERS_Y - LEADING - SCENE_TABLE_LINES * PITCH
 static const uint16_t TABLE_X = EPAPER_WIDTH - MARGIN_X - SCENE_TABLE_COLUMNS * FONT_WIDTH;
 static_assert(TABLE_X >= MARGIN_X, "the table must fit between the margins");
 
-// The table's box stays this far below the reading's.
-static const uint16_t READING_BOX_BOTTOM = READING_Y + DIGITS_HEIGHT + BOX_MARGIN;
-static const uint16_t TABLE_MIN_GAP      = 14;
-static_assert(TABLE_Y - BOX_MARGIN >= READING_BOX_BOTTOM + TABLE_MIN_GAP,
-              "the table's box must stay TABLE_MIN_GAP below the reading's");
-
-// The reading row: digits in FONT_DIGITS, units in FONT_UNITS drawn at the
-// same y, which top-aligns them (font.h). Why this size and shape:
-// _spec/receiver-display.md, "How Large the Reading Is". Each value is
-// right-aligned in its field, so the digits hold still as it changes: it
-// starts a digit cell in for every character it is short. The temperature's
-// field holds "-45.0", four digit cells and the point's narrow advance, and
-// every temperature has its point, so its °C always ends at TEMPERATURE_END.
-// The humidity's field is three digit cells, whole percent, placed so that its
-// unit ends at the right margin. Each unit follows its value 4 px later.
+// The reading: the temperature's digits in FONT_LARGE and the humidity's in
+// FONT_DIGITS, each unit in FONT_UNITS drawn at its digits' y, which top-aligns
+// them (font.h). Each value is right-aligned in its field at the left margin,
+// so the digits hold still as it changes: it starts a digit cell in for every
+// character it is short. The temperature's field holds a sign, two digits, the
+// point's narrow advance and a digit, and every temperature has its point, so
+// its °C always ends at TEMPERATURE_END. The humidity's field is three digit
+// cells, whole percent. Each unit follows its value 4 px later.
 static const uint8_t  TEMPERATURE_CHARS = 5;
 static const uint8_t  HUMIDITY_CHARS    = 3;
 static const uint16_t UNIT_GAP          = 4;
-static const uint16_t TEMPERATURE_END   = MARGIN_X + (TEMPERATURE_CHARS - 1) * DIGITS_WIDTH +
-                                          DIGITS_POINT_ADVANCE + UNIT_GAP + 2 * UNITS_WIDTH;
-static const uint16_t HUMIDITY_X =
-    EPAPER_WIDTH - MARGIN_X - UNITS_WIDTH - UNIT_GAP - HUMIDITY_CHARS * DIGITS_WIDTH;
-static const uint16_t READING_MIN_GAP = 12;
-static_assert(HUMIDITY_X >= TEMPERATURE_END + READING_MIN_GAP,
-              "-45.0°C and 100% must stay READING_MIN_GAP apart on one row");
+static const uint16_t TEMPERATURE_END   = MARGIN_X + (TEMPERATURE_CHARS - 1) * LARGE_WIDTH +
+                                          LARGE_POINT_ADVANCE + UNIT_GAP + 2 * UNITS_WIDTH;
+static const uint16_t HUMIDITY_END =
+    MARGIN_X + HUMIDITY_CHARS * DIGITS_WIDTH + UNIT_GAP + UNITS_WIDTH;
 
-// Where a value starts in its field of `chars` digit cells at `field_x`.
-static uint16_t readingX(uint16_t field_x, uint8_t chars, const char *value) {
-    return field_x + (chars - strlen(value)) * DIGITS_WIDTH;
+// The °C reaches into the right margin; its box runs on to the panel's edge,
+// where epaperClearRect() clips it.
+static_assert(TEMPERATURE_END <= EPAPER_WIDTH, "the temperature's °C must stay on the panel");
+
+// Only the background pattern shows between the boxes, at least BOX_MIN_GAP of
+// it.
+static const uint16_t BOX_MIN_GAP = 10;
+static_assert(TABLE_X - BOX_MARGIN >= HUMIDITY_END + BOX_MARGIN + BOX_MIN_GAP,
+              "the table's box must stay BOX_MIN_GAP clear of the humidity's; a third built "
+              "transmitter widens the table into it, so building one needs a new layout");
+static_assert(TABLE_Y - BOX_MARGIN >= TEMPERATURE_Y + LARGE_HEIGHT + BOX_MARGIN + BOX_MIN_GAP,
+              "the table's and the humidity's boxes must stay BOX_MIN_GAP below the "
+              "temperature's");
+
+// Where a value starts in its field of `chars` cells, each `width` wide, at
+// `field_x`.
+static uint16_t readingX(uint16_t field_x, uint8_t chars, uint8_t width, const char *value) {
+    return field_x + (chars - strlen(value)) * width;
 }
 
-static void drawReading(uint16_t x, const char *value, const char *unit) {
-    const uint16_t end = epaperDrawText(x, READING_Y, value, FONT_DIGITS);
-    epaperDrawText(end + UNIT_GAP, READING_Y, unit, FONT_UNITS);
+static void drawReading(uint16_t x, uint16_t y, const char *value, const Font &font,
+                        const char *unit) {
+    const uint16_t end = epaperDrawText(x, y, value, font);
+    epaperDrawText(end + UNIT_GAP, y, unit, FONT_UNITS);
 }
 
 // A blank box BOX_MARGIN past the text that runs from x to end and from top
@@ -114,9 +122,10 @@ bool displayShow(const SceneInput &input) {
     SceneText text;
     sceneCompose(in, &text);
 
-    const uint16_t temperature_x = readingX(MARGIN_X, TEMPERATURE_CHARS, text.temperature);
-    const uint16_t humidity_x    = readingX(HUMIDITY_X, HUMIDITY_CHARS, text.humidity);
-    const uint16_t right         = EPAPER_WIDTH - MARGIN_X;
+    const uint16_t temperature_x =
+        readingX(MARGIN_X, TEMPERATURE_CHARS, LARGE_WIDTH, text.temperature);
+    const uint16_t humidity_x = readingX(MARGIN_X, HUMIDITY_CHARS, DIGITS_WIDTH, text.humidity);
+    const uint16_t right      = EPAPER_WIDTH - MARGIN_X;
     // Right-aligned. The scene caps the line at SCENE_COLUMNS, so it never
     // starts left of MARGIN_X.
     const uint16_t counters_x = right - strlen(text.counters) * FONT_WIDTH;
@@ -126,14 +135,14 @@ bool displayShow(const SceneInput &input) {
     epaperClear();
     patternDraw(patternStyle(rngSeed()), EPAPER_WIDTH, EPAPER_HEIGHT, epaperDrawLine);
 
-    clearBox(temperature_x, READING_Y, TEMPERATURE_END, DIGITS_HEIGHT);
-    clearBox(humidity_x, READING_Y, right, DIGITS_HEIGHT);
+    clearBox(temperature_x, TEMPERATURE_Y, TEMPERATURE_END, LARGE_HEIGHT);
+    clearBox(humidity_x, TABLE_Y, HUMIDITY_END, DIGITS_HEIGHT);
     clearBox(TABLE_X, TABLE_Y, right, (SCENE_TABLE_LINES - 1) * PITCH + FONT_HEIGHT);
     clearBox(counters_x, COUNTERS_Y, right, FONT_HEIGHT);
 
     static const char DEGREES_C[] = {FONT_DEGREE_SIGN, 'C', '\0'};
-    drawReading(temperature_x, text.temperature, DEGREES_C);
-    drawReading(humidity_x, text.humidity, "%");
+    drawReading(temperature_x, TEMPERATURE_Y, text.temperature, FONT_LARGE, DEGREES_C);
+    drawReading(humidity_x, TABLE_Y, text.humidity, FONT_DIGITS, "%");
 
     for (uint8_t l = 0; l < SCENE_TABLE_LINES; l++) {
         epaperDrawText(TABLE_X, TABLE_Y + l * PITCH, text.table[l], FONT_TEXT);

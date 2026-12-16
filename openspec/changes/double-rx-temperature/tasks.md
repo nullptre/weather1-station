@@ -171,7 +171,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 4. The panel
 
-- [ ] 4.1 In `firmware/rx/display.cpp`, lay out the reading as design.md's "The layout"
+- [x] 4.1 In `firmware/rx/display.cpp`, lay out the reading as design.md's "The layout"
   says:
   - Draw the temperature in `FONT_LARGE` at `TEMPERATURE_Y = MARGIN_X`, its field at
     `MARGIN_X` and its `°C` in `FONT_UNITS`.

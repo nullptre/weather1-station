@@ -1,6 +1,6 @@
 // DejaVu Sans Mono rasterised at em 34 to 20 x 25 pixels, the units of a
-// reading: '%', 'C' and the degree sign, drawn after font_digits.cpp's digits at
-// half their size.
+// reading: '%', 'C' and the degree sign. The '%' is drawn after font_digits.cpp's
+// digits at half their size, and the °C after font_large.cpp's at a quarter.
 //
 // Provenance: DejaVu Sans Mono 2.35, the copy matplotlib 3.11.2 ships,
 // rasterised with Pillow 13.0.0. The same typeface as font.cpp.
@@ -35,8 +35,8 @@
 // on the rows a flat capital does. So all three glyphs start on the cell's top
 // row, nothing reaches below the baseline, and the baseline is the cell's
 // bottom edge, 25 rows down. The top row is the one the round digits start on
-// in font_digits.cpp, so units drawn at the digits' y have their tops level
-// with the digits'.
+// in font_digits.cpp and font_large.cpp, so units drawn at the digits' y have
+// their tops level with the digits'.
 //
 // The comment beside each row is the glyph itself, as in font.cpp.
 

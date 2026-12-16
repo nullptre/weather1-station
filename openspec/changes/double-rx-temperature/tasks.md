@@ -111,7 +111,7 @@ commit holds these planning artifacts, as the earlier changes' did.
 
 ## 3. The scene
 
-- [ ] 3.1 In `firmware/shared/units.h`, make `UNITS` `static constexpr`, and add
+- [x] 3.1 In `firmware/shared/units.h`, make `UNITS` `static constexpr`, and add
   `UNITS_BUILT`: a `constexpr` count of the built units, written as one recursive return
   expression. Give it a one-line comment that the receiver's layout is checked against it.
 

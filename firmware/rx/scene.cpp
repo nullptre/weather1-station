@@ -1,6 +1,7 @@
 #include "scene.h"
 
 #include <stdio.h>
+#include <string.h>
 
 // The transmitter sets the two SHT45 bits together; a packet missing either is
 // shown as having neither.
@@ -8,15 +9,17 @@ static const uint8_t SHT45_VALUES = PACKET_HAS_TEMPERATURE | PACKET_HAS_HUMIDITY
 
 static const char NOT_SENT[] = "--";
 
-// The table's columns, right-aligned in these widths, so that each value holds
-// still as it changes. Units sit in the header rather than in the rows. Each
-// field is its cap plus one space: "7.20" V, "-138" dBm, an 8-digit packet
-// number or "999d 23h" of uptime, "999 d" of age, "-45.0" °C. A value past its
-// cap shifts only its own row. Why these caps: _spec/receiver-display.md, "The
-// Diagnostics Table".
-#define COLUMNS_FORMAT "%-3s%5s%5s%9s%6s"  // label, V, dBm, packet, age
-#define ROW_FORMAT COLUMNS_FORMAT "%6s"     // and the transmitter's °C
-static const char MARKER[] = " <";
+// The table is a column per unit under the rows' labels, which carry the units.
+// Each line pads its label to SCENE_LABEL_COLUMNS, then right-aligns each
+// unit's value in a field of SCENE_UNIT_COLUMNS, so that the value holds still
+// as it changes. A field is one space and 6 characters: "7.20" V, "-138" dBm,
+// packet 999999 or "99d23h" of uptime, "999 d" of age, "+130.0" °C and the
+// marked ID "<TX0". A value past 6 characters takes its field's space, and
+// anything wider shifts the rest of its line. Why these caps:
+// _spec/receiver-display.md, "The Diagnostics Table".
+static const char        DEGREES_C[] = {SCENE_DEGREE_SIGN, 'C', '\0'};
+static const char *const LABELS[SCENE_TABLE_LINES] = {"", "V", "dBm", "pkt", "age", DEGREES_C};
+static const char        MARKER[] = "<";  // before the ID of the unit shown large
 
 static bool hasSht45(const Packet &p) {
     return (p.mask & SHT45_VALUES) == SHT45_VALUES;
@@ -53,12 +56,14 @@ void sceneAge(uint32_t age_s, char *buf, size_t cap) {
 }
 
 void sceneUptime(uint64_t uptime_s, char *buf, size_t cap) {
-    if (uptime_s < 86400) {
-        snprintf(buf, cap, "%luh %02lum", (unsigned long)(uptime_s / 3600),
+    const unsigned long days = (unsigned long)(uptime_s / 86400);
+    if (days == 0) {
+        snprintf(buf, cap, "%luh%02lum", (unsigned long)(uptime_s / 3600),
                  (unsigned long)(uptime_s / 60 % 60));
+    } else if (days < 100) {
+        snprintf(buf, cap, "%lud%02luh", days, (unsigned long)(uptime_s / 3600 % 24));
     } else {
-        snprintf(buf, cap, "%lud %02luh", (unsigned long)(uptime_s / 86400),
-                 (unsigned long)(uptime_s / 3600 % 24));
+        snprintf(buf, cap, "%lud", days);
     }
 }
 
@@ -77,9 +82,22 @@ int8_t sceneSelect(const SceneInput &in) {
     return shown;
 }
 
-static void transmitterRow(const SceneUnit &s, uint8_t unit, bool marked, char *line) {
-    char label[8];
-    snprintf(label, sizeof(label), "TX%u", unit);
+// Appends one unit's column, a cell to each line of the table. A null cell adds
+// nothing, so its line ends before this column.
+static void appendColumn(SceneText *out, const char *const cells[SCENE_TABLE_LINES]) {
+    for (uint8_t l = 0; l < SCENE_TABLE_LINES; l++) {
+        if (cells[l] != nullptr) {
+            char        *line = out->table[l];
+            const size_t used = strlen(line);
+            snprintf(line + used, sizeof(out->table[l]) - used, "%*s", SCENE_UNIT_COLUMNS,
+                     cells[l]);
+        }
+    }
+}
+
+static void transmitterColumn(const SceneUnit &s, uint8_t unit, bool marked, SceneText *out) {
+    char id[8];
+    snprintf(id, sizeof(id), "%sTX%u", marked ? MARKER : "", unit);
 
     char volts[8], rssi[8], sequence[16], age[16], temperature[8];
     snprintf(volts, sizeof(volts), "%s", NOT_SENT);
@@ -100,13 +118,13 @@ static void transmitterRow(const SceneUnit &s, uint8_t unit, bool marked, char *
             sceneTenths(p.temperature, temperature, sizeof(temperature));
         }
     }
-    snprintf(line, SCENE_COLUMNS + 1, ROW_FORMAT "%s", label, volts, rssi, sequence,
-             age, temperature, marked ? MARKER : "");
+    const char *const cells[SCENE_TABLE_LINES] = {id, volts, rssi, sequence, age, temperature};
+    appendColumn(out, cells);
 }
 
-// The receiver's row, under the same labels: its rail under V, its noise floor
-// under dBm, its uptime under packet and USB or BAT under age.
-static void receiverRow(const SceneInput &in, char *line) {
+// The receiver's column, in the same rows: its rail under V, its noise floor
+// under dBm, its uptime under pkt and USB or BAT under age, with no °C.
+static void receiverColumn(const SceneInput &in, SceneText *out) {
     char volts[8], noise[8], uptime[16];
     sceneVolts(in.rail_mv, volts, sizeof(volts));
     if (in.noise_valid) {
@@ -115,8 +133,9 @@ static void receiverRow(const SceneInput &in, char *line) {
         snprintf(noise, sizeof(noise), "%s", NOT_SENT);
     }
     sceneUptime(in.uptime_s, uptime, sizeof(uptime));
-    snprintf(line, SCENE_COLUMNS + 1, COLUMNS_FORMAT, "RX", volts, noise, uptime,
-             in.usb ? "USB" : "BAT");
+    const char *const cells[SCENE_TABLE_LINES] = {"RX", volts, noise, uptime,
+                                                  in.usb ? "USB" : "BAT", nullptr};
+    appendColumn(out, cells);
 }
 
 void sceneCompose(const SceneInput &in, SceneText *out) {
@@ -130,17 +149,15 @@ void sceneCompose(const SceneInput &in, SceneText *out) {
         scenePercent(p.humidity, out->humidity, sizeof(out->humidity));
     }
 
-    const char degrees_c[] = {SCENE_DEGREE_SIGN, 'C', '\0'};
-    snprintf(out->header, sizeof(out->header), ROW_FORMAT, "", "V", "dBm", "packet",
-             "age", degrees_c);
-
-    out->rows = 0;
+    for (uint8_t l = 0; l < SCENE_TABLE_LINES; l++) {
+        snprintf(out->table[l], sizeof(out->table[l]), "%-*s", SCENE_LABEL_COLUMNS, LABELS[l]);
+    }
     for (uint8_t u = 0; u < UNIT_COUNT; u++) {
         if (UNITS[u].built) {
-            transmitterRow(in.units[u], u, out->shown == (int8_t)u, out->row[out->rows++]);
+            transmitterColumn(in.units[u], u, out->shown == (int8_t)u, out);
         }
     }
-    receiverRow(in, out->row[out->rows++]);
+    receiverColumn(in, out);
 
     // Right-aligned on the panel, so unpadded; at seven, five and five digits
     // the line is exactly SCENE_COLUMNS wide.

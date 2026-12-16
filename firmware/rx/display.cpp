@@ -34,22 +34,20 @@ static const uint16_t BOX_MARGIN = 4;
 static const uint16_t READING_Y  = 20;
 static const uint16_t COUNTERS_Y = EPAPER_HEIGHT - MARGIN_X - (FONT_HEIGHT - 1);
 
-// The table's header, for a table of `rows` rows: one PITCH between its lines,
-// and PITCH + LEADING from its last row to the counters.
-static constexpr int tableY(int rows) {
-    return COUNTERS_Y - LEADING - (rows + 1) * PITCH;
-}
+// The table's header: one PITCH between its lines, and PITCH + LEADING from its
+// last line to the counters.
+static const uint16_t TABLE_Y = COUNTERS_Y - LEADING - SCENE_TABLE_LINES * PITCH;
 
-// The table's lines share one left edge, so that a marked row at the columns'
-// caps ends at the right margin.
+// The table's lines share one left edge, so that the table at its widest
+// values ends at the right margin.
 static const uint16_t TABLE_X = EPAPER_WIDTH - MARGIN_X - SCENE_TABLE_COLUMNS * FONT_WIDTH;
 static_assert(TABLE_X >= MARGIN_X, "the table must fit between the margins");
 
-// With every unit built, the table grows up to this far below the reading.
+// The table's box stays this far below the reading's.
 static const uint16_t READING_BOX_BOTTOM = READING_Y + DIGITS_HEIGHT + BOX_MARGIN;
 static const uint16_t TABLE_MIN_GAP      = 14;
-static_assert(tableY(UNIT_COUNT + 1) - BOX_MARGIN >= READING_BOX_BOTTOM + TABLE_MIN_GAP,
-              "with every unit built, the table's box must stay TABLE_MIN_GAP below the reading's");
+static_assert(TABLE_Y - BOX_MARGIN >= READING_BOX_BOTTOM + TABLE_MIN_GAP,
+              "the table's box must stay TABLE_MIN_GAP below the reading's");
 
 // The reading row: digits in FONT_DIGITS, units in FONT_UNITS drawn at the
 // same y, which top-aligns them (font.h). Why this size and shape:
@@ -118,7 +116,6 @@ bool displayShow(const SceneInput &input) {
 
     const uint16_t temperature_x = readingX(MARGIN_X, TEMPERATURE_CHARS, text.temperature);
     const uint16_t humidity_x    = readingX(HUMIDITY_X, HUMIDITY_CHARS, text.humidity);
-    const uint16_t table_y       = tableY(text.rows);
     const uint16_t right         = EPAPER_WIDTH - MARGIN_X;
     // Right-aligned. The scene caps the line at SCENE_COLUMNS, so it never
     // starts left of MARGIN_X.
@@ -131,18 +128,15 @@ bool displayShow(const SceneInput &input) {
 
     clearBox(temperature_x, READING_Y, TEMPERATURE_END, DIGITS_HEIGHT);
     clearBox(humidity_x, READING_Y, right, DIGITS_HEIGHT);
-    clearBox(TABLE_X, table_y, right, text.rows * PITCH + FONT_HEIGHT);
+    clearBox(TABLE_X, TABLE_Y, right, (SCENE_TABLE_LINES - 1) * PITCH + FONT_HEIGHT);
     clearBox(counters_x, COUNTERS_Y, right, FONT_HEIGHT);
 
     static const char DEGREES_C[] = {FONT_DEGREE_SIGN, 'C', '\0'};
     drawReading(temperature_x, text.temperature, DEGREES_C);
     drawReading(humidity_x, text.humidity, "%");
 
-    uint16_t y = table_y;
-    epaperDrawText(TABLE_X, y, text.header, FONT_TEXT);
-    for (uint8_t r = 0; r < text.rows; r++) {
-        y += PITCH;
-        epaperDrawText(TABLE_X, y, text.row[r], FONT_TEXT);
+    for (uint8_t l = 0; l < SCENE_TABLE_LINES; l++) {
+        epaperDrawText(TABLE_X, TABLE_Y + l * PITCH, text.table[l], FONT_TEXT);
     }
     epaperDrawText(counters_x, COUNTERS_Y, text.counters, FONT_TEXT);
 

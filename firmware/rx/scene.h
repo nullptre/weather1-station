@@ -18,8 +18,17 @@
 // The text font's columns across the panel (font.h).
 static const uint8_t SCENE_COLUMNS = 42;
 
-// A marked table row at the columns' caps is exactly this wide (scene.cpp).
-static const uint8_t SCENE_TABLE_COLUMNS = 36;
+// The diagnostics table, in text columns: a label, then a field per built
+// transmitter and one for the receiver, each one space and 6 characters. At
+// its widest values the table is exactly SCENE_TABLE_COLUMNS wide. Why these
+// widths: _spec/receiver-display.md, "The Diagnostics Table".
+static const uint8_t SCENE_LABEL_COLUMNS = 3;
+static const uint8_t SCENE_UNIT_COLUMNS  = 7;
+static const uint8_t SCENE_TABLE_COLUMNS =
+    SCENE_LABEL_COLUMNS + SCENE_UNIT_COLUMNS * (UNITS_BUILT + 1);
+
+// The table's lines: the header, then V, dBm, pkt, age and °C.
+static const uint8_t SCENE_TABLE_LINES = 6;
 
 // The degree sign's code in the fonts: font.h's FONT_DEGREE_SIGN, restated
 // because font.h includes Arduino.h. display.cpp checks that the two agree.
@@ -35,7 +44,7 @@ struct SceneUnit {
 
 // Everything one scene is drawn from.
 struct SceneInput {
-    SceneUnit units[UNIT_COUNT];  // by unit ID; rows not built are never shown
+    SceneUnit units[UNIT_COUNT];  // by unit ID; units not built are never shown
     bool      noise_valid;        // the receiver has measured its noise floor
     int16_t   noise_dbm;          // the last noise floor it measured
     uint64_t  uptime_s;
@@ -48,13 +57,11 @@ struct SceneInput {
 
 // The scene as strings, each line at most SCENE_COLUMNS wide.
 struct SceneText {
-    int8_t  shown;           // the unit shown large, or -1 for none
-    char    temperature[8];  // the large reading: "-12.3", or "--.-"
-    char    humidity[4];     // "57", or "--"
-    char    header[SCENE_COLUMNS + 1];
-    uint8_t rows;            // lines in row[]: each built transmitter, then the receiver
-    char    row[UNIT_COUNT + 1][SCENE_COLUMNS + 1];
-    char    counters[SCENE_COLUMNS + 1];
+    int8_t shown;           // the unit shown large, or -1 for none
+    char   temperature[8];  // the large reading: "-12.3", or "--.-"
+    char   humidity[4];     // "57", or "--"
+    char   table[SCENE_TABLE_LINES][SCENE_COLUMNS + 1];
+    char   counters[SCENE_COLUMNS + 1];
 };
 
 // The unit shown large: the candidate reading the lowest temperature, a tie
@@ -76,7 +83,8 @@ void sceneCompose(const SceneInput &in, SceneText *out);
 //   sceneVolts    millivolts to volts with two decimals: 4034 -> "4.03"
 //   sceneAge      seconds below 2 min, minutes below 2 h, hours below 2 days,
 //                 then days: 45 -> "45 s", 7199 -> "119 m"
-//   sceneUptime   "<h>h <mm>m" below a day, then "<d>d <hh>h"
+//   sceneUptime   "<h>h<mm>m" below a day, "<d>d<hh>h" below 100 days, then
+//                 "<d>d": 5h07m, 12d05h, 150d
 void sceneTenths(int16_t hundredths, char *buf, size_t cap);
 void scenePercent(int16_t hundredths, char *buf, size_t cap);
 void sceneVolts(uint16_t mv, char *buf, size_t cap);

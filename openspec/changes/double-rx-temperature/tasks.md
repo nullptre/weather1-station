@@ -131,7 +131,7 @@ commit holds these planning artifacts, as the earlier changes' did.
   `+`.
 
   Verify: `pio test -e native` passes and `pio run -e rx` builds.
-- [ ] 3.3 Turn the table vertical, as design.md's "The scene" says.
+- [x] 3.3 Turn the table vertical, as design.md's "The scene" says.
   - In `scene.h`:
     - add `SCENE_LABEL_COLUMNS` 3, `SCENE_UNIT_COLUMNS` 7 and `SCENE_TABLE_LINES` 6;
     - derive `SCENE_TABLE_COLUMNS` from `UNITS_BUILT`;

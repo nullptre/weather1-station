@@ -1,11 +1,12 @@
 # What the Receiver Shows
 
 The e-paper panel is the receiver's whole interface. It has no buttons
-and no status LED (`hardware-architecture.md` §12, §13), so whatever the
-receiver knows that a person should see is on the panel or nowhere. What
-it shows is the user's choice of 2026-12-14 and 2026-12-16; this
-document is the reasoning behind it. The requirements are the
-`rx-display` capability in OpenSpec.
+and no external status LED (`hardware-architecture.md` §12, §13), so
+whatever the receiver knows that a person should see is on the panel,
+apart from a search as it runs, which the XIAO's red LED shows
+(*Showing a Search*). What it shows is the user's choice of 2026-12-14,
+2026-12-16 and 2026-12-18; this document is the reasoning behind it.
+The requirements are the `rx-display` capability in OpenSpec.
 
 The panel has three parts over a background pattern: one large reading,
 a diagnostics table, and a line of link counters.
@@ -124,8 +125,9 @@ shows `--` throughout.
 -   The pack voltage is the cells' state, which nothing else reports.
 -   The RSSI is the link's margin, and the packet number shows losses as
     gaps and a reboot as a drop.
--   **The age stands in for a "lost" state.** A word would hide how
-    long; an age that keeps growing says the same and how long.
+-   **The age says how long the unit has been silent**, and keeps
+    growing. Whether the receiver still tracks the unit is the box
+    (*Showing a Search*).
 -   The unit's own temperature puts both units side by side, which is
     how one reading warm shows itself.
 
@@ -179,6 +181,31 @@ holds the widest such value:
 when a count to its right gains a digit, which happens a handful of
 times in the receiver's life.
 
+## Showing a Search
+
+**A transmitter the receiver is not tracking has its column boxed**, in
+the opposite polarity to the table around it. Not tracking means a
+search for the unit is running or due, or the unit is waiting out its
+backoff: the state in which a unit can be transmitting again and still
+not be shown until its next search
+([`arrival-tracking.md`](arrival-tracking.md), *Missing, Searching,
+Backing Off*). A whole column reads from across the room, as the
+alternating background does. The user chose it on 2026-12-18 from
+rendered previews over three alternatives: a `?` before the ID, the ID
+alone in a box, and `search` in place of the `°C` value.
+
+**The box is as of the refresh.** It can be a refresh period late, and a
+running search never appears on the panel, because no refresh starts
+inside one (*When the Panel Refreshes*).
+
+**The red LED shows a search as it runs**: lit for 50 ms every 2 s,
+counted from the listen's start, and off when the listen ends. It is the
+XIAO's own LED, so it helps where the board can be seen: on the bench,
+and at every boot, whose search runs a full interval. It is driven from
+the radio's wait for a sync word. A receive call ends with the radio
+asleep, so a search cut into 2 s calls would leave gaps in which the
+packet it exists for is lost.
+
 ## When the Panel Refreshes
 
 **Once per refresh period, 300 s whatever the cycle interval.** The
@@ -227,9 +254,9 @@ Firmware*.
 
 **Each refresh the panel takes shows the opposite polarity to the one
 before**: black on white, then white on black, margins included. The
-reason is the user's, of 2026-12-14. The receiver has no status LED
-(`hardware-architecture.md` §12, §13), and its numbers move slowly, so a
-stalled screen still reads as plausible. A background that keeps
+reason is the user's, of 2026-12-14. The receiver has no external
+status LED (`hardware-architecture.md` §12, §13), and its numbers move
+slowly, so a stalled screen still reads as plausible. A background that keeps
 turning over shows refreshes from across the room; the table's ages
 show them only up close.
 

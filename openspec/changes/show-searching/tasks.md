@@ -14,7 +14,7 @@ holds these planning artifacts, as the earlier changes' did.
 
 ## 1. Reasoning in `_spec/`
 
-- [ ] 1.1 In `_spec/arrival-tracking.md`, "Acquisition", rewrite "Bound it, and back off
+- [x] 1.1 In `_spec/arrival-tracking.md`, "Acquisition", rewrite "Bound it, and back off
   between attempts". Keep the 20-minute search once an hour flattening the pack in 20
   days, which is why the backoff is bounded. Replace "Backoff must escalate to something
   like once per 24 h and stay there" with:
@@ -40,7 +40,7 @@ holds these planning artifacts, as the earlier changes' did.
     about the backoff.
   - `grep -n "^## Acquisition\|^### Missing, Searching, Backing Off" _spec/arrival-tracking.md`
     finds the headings the spec's `Reasoning:` lines name.
-- [ ] 1.2 In `_spec/receiver-display.md`, add a section **"Showing a Search"** after "The
+- [x] 1.2 In `_spec/receiver-display.md`, add a section **"Showing a Search"** after "The
   Diagnostics Table". It says:
   - **A transmitter the receiver is not tracking has its column boxed**, in the opposite
     polarity to the table around it.

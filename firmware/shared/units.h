@@ -18,8 +18,8 @@ struct Unit {
 // unit. Why: _spec/hardware-architecture.md §20, "How a Transmitter Learns
 // Which Unit It Is"; the intervals: §19, "Transmission Intervals".
 static constexpr Unit UNITS[] = {
-    {"Outdoor 1", CC1101_PATABLE_0DBM, true},
-    {"Outdoor 2", CC1101_PATABLE_0DBM, true},
+    {"Outdoor 1", CC1101_PATABLE_10DBM, true},
+    {"Outdoor 2", CC1101_PATABLE_10DBM, true},
     {"Indoor",    CC1101_PATABLE_0DBM, false},
 };
 

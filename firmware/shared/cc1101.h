@@ -30,7 +30,8 @@
 // well-matched antenna to be safe, and it stays far inside any 433 MHz ISM
 // power limit. An outdoor unit will want 0xC0; the indoor one deliberately less
 // (devices.md section 2).
-static const uint8_t CC1101_PATABLE_0DBM = 0x84;
+static const uint8_t CC1101_PATABLE_0DBM  = 0x84;
+static const uint8_t CC1101_PATABLE_10DBM = 0xC0;
 
 // Reset the chip, load the 433 MHz configuration and the given output power,
 // verify the SPI link works in both directions, and leave the radio in SLEEP.

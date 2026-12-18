@@ -4,10 +4,11 @@
 
 What the receiver does from boot onward: which packets it accepts, how it finds and
 follows each built transmitter on a predicted window, how a listen begins and ends, how it
-backs off from a unit it cannot find, its log, its watchdog and the low-power state it keeps
-between wakes. Its reasoning is in `_spec/arrival-tracking.md`,
-`_spec/hardware-architecture.md` §11, §12, §16.3 and §20, `_spec/receiver-display.md`,
-`_spec/receiver-wiring.md` and `_spec/lessons-learned/time-is-counted-in-ticks.md`.
+backs off from a unit it cannot find, the red LED's flashes through a search, its log, its
+watchdog and the low-power state it keeps between wakes. Its reasoning is in
+`_spec/arrival-tracking.md`, `_spec/hardware-architecture.md` §11, §12, §16.3 and §20,
+`_spec/receiver-display.md`, `_spec/receiver-wiring.md` and
+`_spec/lessons-learned/time-is-counted-in-ticks.md`.
 
 ## Requirements
 

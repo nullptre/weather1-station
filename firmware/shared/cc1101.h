@@ -99,7 +99,11 @@ struct Cc1101Rx {
 //
 // Polls GDO0 for the whole window, which costs full CPU current (~5 mA) for its
 // duration: _spec/arrival-tracking.md, "The First Tracker".
-bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out);
+//
+// With `waiting`, calls it on every pass of the wait for the sync word, with
+// the tick that pass read, and never in the wait for the packet's end: work
+// the caller needs done while the radio keeps listening.
+bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out, void (*waiting)(Ticks now) = nullptr);
 
 // One line describing a window that cc1101ReceiveWindow() returned true for,
 // for a log.

@@ -215,8 +215,20 @@ more than a day of runtime. Two rules follow, and both are load-bearing.
 
 **Bound it, and back off between attempts.** A permanently dead unit
 retriggers acquisition forever. At a 20-minute search once per hour the
-receiver averages 5.3 mA and the AA pack is flat in **20 days**. Backoff
-must escalate to something like once per 24 h and stay there.
+receiver averages 5.3 mA and the AA pack is flat in **20 days**. So the
+backoff escalates, and it ends at **every 6 h, by the user's choice of
+2026-12-18**, so that a unit that comes back is found within 6 h rather
+than within a day.
+
+That costs something only while a unit stays silent. A search is the
+5-minute row above, 1.33 mAh. Four a day add 5.3 mAh a day to the
+4.56 mAh normal drain, about 2.2 times the normal rate: if the unit
+stayed silent for good, the receiver's 1.5-year pack
+(`hardware-architecture.md` §16.6) would last about 8 months. Once a day
+would add 1.33 mAh, and the pack would last about 14 months. The silent
+unit's column is boxed on the panel
+([`receiver-display.md`](receiver-display.md), *Showing a Search*), so
+in practice the cost lasts until someone notices.
 
 **Wait out one full interval.** Every live unit speaks once within the
 slowest unit's interval, whatever its phase, so listening that long —
@@ -331,9 +343,9 @@ packet never costs a search, while a transmitter that rebooted onto a
 new phase is searched after three empty windows and back within about
 four intervals.
 
-**A failed search backs off 1 h, then 4 h, then every 24 h**, each wait
+**A failed search backs off 1 h, then 4 h, then every 6 h**, each wait
 counted from the end of the search that failed. That is the escalation
-*Acquisition* requires, ending at once a day.
+*Acquisition* requires, ending at four a day.
 
 **A unit heard in any listen is tracked again**, its backoff cleared, so
 a lost unit that lands in another unit's window or search is picked up

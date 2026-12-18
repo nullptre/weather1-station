@@ -6,6 +6,7 @@
 #include "epaper.h"
 #include "flash.h"
 #include "interval.h"
+#include "led.h"
 #include "packet.h"
 #include "receiver.h"
 #include "sense.h"
@@ -25,15 +26,6 @@
 // not lost.
 static const uint32_t SERIAL_WAIT_MS = 5000;
 
-// Active LOW. digitalWrite() rather than analogWrite(), which would leave the
-// PWM peripheral running
-// (_spec/lessons-learned/power-budget-and-onboard-telemetry.md §2).
-static void setLed(bool red, bool green, bool blue) {
-    digitalWrite(LED_RED, red ? LOW : HIGH);
-    digitalWrite(LED_GREEN, green ? LOW : HIGH);
-    digitalWrite(LED_BLUE, blue ? LOW : HIGH);
-}
-
 // Green for ~100 ms after every step, a listen or a refresh, to show the
 // receiver is running. Cut short at the next listen's start, so a blink never
 // opens a window late (_spec/arrival-tracking.md, "The First Tracker").
@@ -42,16 +34,16 @@ static const Ticks BLINK_TICKS = 100 * TICKS_PER_SECOND / 1000;
 static void blink() {
     const Ticks now  = clockNow();
     const Ticks next = trackerNextListen(now).start;
-    setLed(false, true, false);
+    ledSet(false, true, false);
     clockSleepUntil((int32_t)(next - now) < (int32_t)BLINK_TICKS ? next : now + BLINK_TICKS);
-    setLed(false, false, false);
+    ledSet(false, false, false);
 }
 
 void setup() {
     // The IMU and microphone rails float until this runs (sense.h), so it goes
     // first. Then blue for as long as setup() runs.
     senseChipsPowerOff();
-    setLed(false, false, true);
+    ledSet(false, false, true);
 
     // Wait for a serial monitor only where one can attach.
     while (usbPowered() && !Serial && millis() < SERIAL_WAIT_MS) {
@@ -90,7 +82,7 @@ void setup() {
     }
     Serial.println();
 
-    setLed(false, false, false);
+    ledSet(false, false, false);
 }
 
 // --- The log --------------------------------------------------------------------

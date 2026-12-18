@@ -9,6 +9,7 @@
 #include "cc1101.h"
 #include "clock.h"
 #include "display.h"
+#include "led.h"
 #include "packet.h"
 #include "scene.h"
 #include "schedule.h"
@@ -65,7 +66,8 @@ struct FakeRadio {
 
     // Receiving. A window returns the first packet on the air whose sync word
     // arrives before its end, with the clock moved past the packet's air time
-    // and its read-out; with none, it returns at its end. A packet whose sync
+    // and its read-out; with none, it returns at its end. A window given a
+    // `waiting` function calls it once per tick until then. A packet whose sync
     // word arrives while no window is open is lost.
     bool                       wakes    = true;  // false: no window opens
     std::vector<FakeAirPacket> air;              // in sync-tick order
@@ -119,6 +121,20 @@ struct FakeDisplay {
     std::vector<FakeRefresh> refreshes;
 };
 extern FakeDisplay fake_display;
+
+// --- LED (fake_led.cpp) --------------------------------------------------------
+
+struct FakeLedCall {
+    Ticks tick;  // the clock when it was called
+    bool  red;
+    bool  green;
+    bool  blue;
+};
+
+struct FakeLed {
+    std::vector<FakeLedCall> calls;  // every ledSet(), in order
+};
+extern FakeLed fake_led;
 
 // --- All of them ---------------------------------------------------------------
 

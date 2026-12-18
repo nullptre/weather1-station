@@ -26,6 +26,12 @@ static const uint32_t RECEIVER_REFRESH_PERIOD_S = 300;
 // (_spec/receiver-display.md, "When the Panel Refreshes").
 static const Ticks RECEIVER_REFRESH_GAP = 5 * TICKS_PER_SECOND;
 
+// While a listen searches, the red LED is lit for the first RECEIVER_FLASH_LIT
+// ticks of every RECEIVER_FLASH_PERIOD, counted from the listen's start: 51
+// ticks, 49.8 ms, every 2 s (_spec/receiver-display.md, "Showing a Search").
+static const Ticks RECEIVER_FLASH_PERIOD = 2 * TICKS_PER_SECOND;
+static const Ticks RECEIVER_FLASH_LIT    = 50 * TICKS_PER_SECOND / 1000;
+
 // The most packets one listen keeps for its report. A listen is shorter than
 // two of any unit's intervals, so it hears each unit at most twice.
 static const uint8_t RECEIVER_MAX_ARRIVALS = 2 * UNIT_COUNT;

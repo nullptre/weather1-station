@@ -165,12 +165,12 @@ static void test_two_misses_then_a_packet_start_no_search_and_clear_the_count() 
     TEST_ASSERT_EQUAL_UINT32(a0 + 4 * I0 - G, next.start);
 }
 
-static void test_a_failed_search_backs_off_1_h_4_h_24_h_24_h() {
+static void test_a_failed_search_backs_off_1_h_4_h_6_h_6_h() {
     const Listen boot = bootHearingOnlyUnit0(10000, 20000);
     Ticks ended = boot.end;
     TEST_ASSERT_EQUAL_UINT32(ended + HOUR, trackerUnit(1).search_due);
 
-    const Ticks waits[] = {4 * HOUR, 24 * HOUR, 24 * HOUR};
+    const Ticks waits[] = {4 * HOUR, 6 * HOUR, 6 * HOUR};
     for (uint8_t n = 0; n < 3; n++) {
         // Unit 0 is heard just before each search, so the search starts at
         // unit 1's due tick, with unit 0's next window folded into it.
@@ -204,7 +204,7 @@ static void test_a_unit_heard_during_its_backoff_is_tracked_and_its_backoff_clea
     TEST_ASSERT_EQUAL(UNIT_TRACKING, trackerUnit(1).state);
     TEST_ASSERT_EQUAL_UINT8(0, trackerUnit(1).failed_searches);
 
-    // Lost again, it waits 1 h, not 24 h.
+    // Lost again, it waits 1 h, not 6 h.
     for (uint8_t n = 0; n < 3; n++) {
         hear(0, trackerUnit(1).arrival + (n + 1) * I1 - 5000, 10 + n);  // keep unit 0 away
         const Listen w = trackerNextListen(trackerUnit(1).arrival);
@@ -316,7 +316,7 @@ int main() {
     RUN_TEST(test_an_arrival_reports_its_residual_against_the_prediction);
     RUN_TEST(test_the_third_miss_in_a_row_starts_a_search_of_one_interval_and_two_guards);
     RUN_TEST(test_two_misses_then_a_packet_start_no_search_and_clear_the_count);
-    RUN_TEST(test_a_failed_search_backs_off_1_h_4_h_24_h_24_h);
+    RUN_TEST(test_a_failed_search_backs_off_1_h_4_h_6_h_6_h);
     RUN_TEST(test_a_unit_heard_during_its_backoff_is_tracked_and_its_backoff_cleared);
     RUN_TEST(test_two_overlapping_windows_merge_into_one_listen_waiting_for_both);
     RUN_TEST(test_windows_that_do_not_overlap_stay_separate);

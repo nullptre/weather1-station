@@ -10,4 +10,5 @@ void fakesReset() {
     fake_sensor = FakeSensor();
     fake_pack   = FakePack();
     fake_display = FakeDisplay();
+    fake_led     = FakeLed();
 }

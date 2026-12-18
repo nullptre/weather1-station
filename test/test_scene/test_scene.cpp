@@ -260,6 +260,58 @@ static void test_the_receiver_column_before_any_noise_floor() {
     assertField("  0h00m", PACKET, RX_COLUMN);
 }
 
+// --- A unit not tracked has its column boxed -------------------------------------
+
+static void test_a_unit_searched_for_is_boxed_and_keeps_its_last_values() {
+    heard(0, 1240, 6100, 3 * 3600);
+    in.units[0].searching = true;
+    heard(1, 980, 7000);
+    sceneCompose(in, &text);
+    TEST_ASSERT_EQUAL_HEX8(1u << 0, text.boxed);
+    assertField("    TX0", HEADER, 0);
+    assertField("   4.03", VOLTS, 0);
+    assertField("    -21", RSSI, 0);
+    assertField(" 123456", PACKET, 0);
+    assertField("    3 h", AGE, 0);
+    assertField("  +12.4", DEGREES, 0);
+}
+
+static void test_a_tracked_unit_is_not_boxed() {
+    heard(0, 1240, 6100);
+    heard(1, 980, 7000);
+    sceneCompose(in, &text);
+    TEST_ASSERT_EQUAL_HEX8(0, text.boxed);
+}
+
+static void test_a_unit_never_heard_and_searched_for_is_boxed_with_dashes_throughout() {
+    heard(0, 1240, 6100);
+    in.units[1].searching = true;
+    sceneCompose(in, &text);
+    TEST_ASSERT_EQUAL_HEX8(1u << 1, text.boxed);
+    assertField("    TX1", HEADER, 1);
+    for (uint8_t l = VOLTS; l < SCENE_TABLE_LINES; l++) {
+        assertField("     --", l, 1);
+    }
+}
+
+static void test_both_transmitters_searched_for_are_both_boxed() {
+    in.units[0].searching = true;
+    in.units[1].searching = true;
+    sceneCompose(in, &text);
+    TEST_ASSERT_EQUAL_HEX8((1u << 0) | (1u << 1), text.boxed);
+}
+
+// Every unit searching, the one not built included, boxes the built columns
+// and nothing past them.
+static void test_only_built_units_have_a_column_to_box() {
+    TEST_ASSERT_FALSE(UNITS[2].built);
+    for (uint8_t u = 0; u < UNIT_COUNT; u++) {
+        in.units[u].searching = true;
+    }
+    sceneCompose(in, &text);
+    TEST_ASSERT_EQUAL_HEX8((1u << UNITS_BUILT) - 1, text.boxed);
+}
+
 // --- Ages, uptime, voltages -----------------------------------------------------
 
 static void test_ages_step_from_seconds_to_minutes_to_hours_to_days() {
@@ -408,6 +460,11 @@ int main() {
     RUN_TEST(test_a_column_per_built_transmitter_then_the_receiver);
     RUN_TEST(test_the_receiver_column_on_usb_and_on_its_battery);
     RUN_TEST(test_the_receiver_column_before_any_noise_floor);
+    RUN_TEST(test_a_unit_searched_for_is_boxed_and_keeps_its_last_values);
+    RUN_TEST(test_a_tracked_unit_is_not_boxed);
+    RUN_TEST(test_a_unit_never_heard_and_searched_for_is_boxed_with_dashes_throughout);
+    RUN_TEST(test_both_transmitters_searched_for_are_both_boxed);
+    RUN_TEST(test_only_built_units_have_a_column_to_box);
     RUN_TEST(test_ages_step_from_seconds_to_minutes_to_hours_to_days);
     RUN_TEST(test_uptime_reads_hours_and_minutes_then_days_and_hours_then_days);
     RUN_TEST(test_fifty_days_up_reads_50_days);

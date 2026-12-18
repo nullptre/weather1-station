@@ -131,8 +131,13 @@ static void refresh(ReceiverReport *report) {
 
     SceneInput in = {};
     for (uint8_t u = 0; u < UNIT_COUNT; u++) {
+        if (!UNITS[u].built) {
+            continue;
+        }
         const UnitTrack &t = trackerUnit(u);
-        if (UNITS[u].built && t.heard) {
+        // Its column is boxed: _spec/receiver-display.md, "Showing a Search".
+        in.units[u].searching = t.state != UNIT_TRACKING;
+        if (t.heard) {
             in.units[u].heard    = true;
             in.units[u].packet   = t.packet;
             in.units[u].rssi_dbm = t.rssi_dbm;

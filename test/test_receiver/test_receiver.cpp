@@ -89,6 +89,16 @@ static const ReceiverReport &runListenAt(Ticks start) {
     }
 }
 
+// Step until the panel refreshes once more, and return that refresh.
+static FakeRefresh nextRefresh() {
+    const size_t seen = fake_display.refreshes.size();
+    for (uint32_t steps = 0; fake_display.refreshes.size() == seen; steps++) {
+        TEST_ASSERT_TRUE_MESSAGE(steps < 100000, "the panel never refreshed");
+        step();
+    }
+    return fake_display.refreshes.back();
+}
+
 static const ReceiverReport *listenStartingAt(Ticks start) {
     for (const ReceiverReport &r : reports) {
         if (!r.refreshed && r.listen.start == start) {
@@ -358,6 +368,73 @@ static void test_refreshes_continue_through_24_h_with_nothing_heard() {
     }
 }
 
+// --- Which units the panel shows as not tracked ----------------------------------
+
+static void test_a_unit_the_boot_search_did_not_find_is_searching_and_unheard() {
+    boot();
+    transmits(0, B + 5 * S, RECEIVER_REFRESH_PERIOD_S * S / I0 + 4);
+    const FakeRefresh r = nextRefresh();
+    TEST_ASSERT_TRUE(r.input.units[1].searching);
+    TEST_ASSERT_FALSE(r.input.units[1].heard);
+    TEST_ASSERT_FALSE(r.input.units[0].searching);
+    TEST_ASSERT_TRUE(r.input.units[0].heard);
+}
+
+// Unit 1 is heard in the boot search, then misses three windows, and the search
+// they start fails.
+static void test_a_unit_lost_after_a_failed_search_is_searching_with_its_last_packet() {
+    const Ticks a1 = B + 10 * S;
+    boot();
+    transmits(0, B + 5 * S, (4 * I1 + RECEIVER_REFRESH_PERIOD_S * S) / I0 + 4);
+    transmits(1, a1, 1, 41);
+    uint8_t misses = 0;
+    for (uint32_t steps = 0; trackerUnit(1).state != UNIT_LOST; steps++) {
+        TEST_ASSERT_TRUE_MESSAGE(steps < 100000, "unit 1's search never failed");
+        const ReceiverReport &r = step();
+        misses += ((r.missed | r.passed) & U1) ? 1 : 0;
+    }
+    TEST_ASSERT_EQUAL_UINT8(3, misses);
+
+    const FakeRefresh r = nextRefresh();
+    TEST_ASSERT_TRUE(r.input.units[1].searching);
+    TEST_ASSERT_TRUE(r.input.units[1].heard);
+    TEST_ASSERT_EQUAL_UINT32(41, r.input.units[1].packet.sequence);
+    TEST_ASSERT_EQUAL_UINT32((r.start - a1) / S, r.input.units[1].age_s);
+    TEST_ASSERT_FALSE(r.input.units[0].searching);
+}
+
+// Unit 1 is heard in the boot search and once more, then falls silent. The
+// refresh period puts the first refresh about 10 s before its third empty
+// window would open.
+static void test_a_tracked_unit_that_missed_two_windows_is_not_searching() {
+    const Ticks a1    = B + 10 * S;
+    const Ticks third = a1 + I1 + 3 * I1 - 3 * G;
+    boot(B, (third - 10 * S - B) / S);
+    transmits(1, a1, 2);
+    const FakeRefresh r = nextRefresh();
+    TEST_ASSERT_EQUAL(UNIT_TRACKING, trackerUnit(1).state);
+    TEST_ASSERT_EQUAL_UINT8(2, trackerUnit(1).misses);
+    TEST_ASSERT_FALSE(r.input.units[1].searching);
+}
+
+// Nothing on the air at boot, so both units wait out 1 h; unit 1 starts
+// transmitting just after its search opens.
+static void test_a_unit_found_again_before_the_refresh_is_not_searching() {
+    boot();
+    TEST_ASSERT_EQUAL_HEX8(0, step().heard);
+    const Ticks due = trackerUnit(1).search_due;
+    transmits(1, due + 5 * S, RECEIVER_REFRESH_PERIOD_S * S / I1 + 4);
+
+    const ReceiverReport &search = runListenAt(due);
+    TEST_ASSERT_EQUAL_HEX8(U0 | U1, search.listen.searches);
+    TEST_ASSERT_EQUAL_HEX8(U1, search.heard);
+    TEST_ASSERT_TRUE(fake_display.refreshes.back().input.units[1].searching);
+
+    const FakeRefresh r = nextRefresh();
+    TEST_ASSERT_FALSE(r.input.units[1].searching);
+    TEST_ASSERT_TRUE(r.input.units[0].searching);
+}
+
 // --- The watchdog --------------------------------------------------------------
 
 // Searches run their full length and every refresh runs to the panel's 20 s
@@ -404,6 +481,10 @@ int main() {
     RUN_TEST(test_refreshes_once_per_refresh_period);
     RUN_TEST(test_a_missed_window_shows_at_the_next_refresh);
     RUN_TEST(test_refreshes_continue_through_24_h_with_nothing_heard);
+    RUN_TEST(test_a_unit_the_boot_search_did_not_find_is_searching_and_unheard);
+    RUN_TEST(test_a_unit_lost_after_a_failed_search_is_searching_with_its_last_packet);
+    RUN_TEST(test_a_tracked_unit_that_missed_two_windows_is_not_searching);
+    RUN_TEST(test_a_unit_found_again_before_the_refresh_is_not_searching);
     RUN_TEST(test_the_watchdog_is_fed_within_two_refresh_periods);
     RUN_TEST(test_the_uptime_keeps_counting_across_the_tick_wrap);
     return UNITY_END();

@@ -111,7 +111,7 @@ holds these planning artifacts, as the earlier changes' did.
   - `searching` on the unit that is not built: no bit beyond the built columns.
 
   Verify: `pio test -e native` passes and `pio run -e rx` builds.
-- [ ] 3.2 In `firmware/rx/receiver.cpp`, have `refresh()` set `searching` for every built
+- [x] 3.2 In `firmware/rx/receiver.cpp`, have `refresh()` set `searching` for every built
   unit, heard or not, from `trackerUnit(u).state != UNIT_TRACKING`.
 
   In `test/test_receiver/test_receiver.cpp`, assert on the refresh's recorded input:

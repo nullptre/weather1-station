@@ -19,7 +19,7 @@ struct Unit {
 // Which Unit It Is"; the intervals: §19, "Transmission Intervals".
 static constexpr Unit UNITS[] = {
     {"Outdoor 1", CC1101_PATABLE_10DBM, true},
-    {"Outdoor 2", CC1101_PATABLE_10DBM, true},
+    {"Outdoor 2", CC1101_PATABLE_10DBM, false},
     {"Indoor",    CC1101_PATABLE_0DBM, false},
 };
 

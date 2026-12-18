@@ -152,9 +152,15 @@ void sceneCompose(const SceneInput &in, SceneText *out) {
     for (uint8_t l = 0; l < SCENE_TABLE_LINES; l++) {
         snprintf(out->table[l], sizeof(out->table[l]), "%-*s", SCENE_LABEL_COLUMNS, LABELS[l]);
     }
+    out->boxed     = 0;
+    uint8_t column = 0;
     for (uint8_t u = 0; u < UNIT_COUNT; u++) {
         if (UNITS[u].built) {
             transmitterColumn(in.units[u], u, out->shown == (int8_t)u, out);
+            if (in.units[u].searching) {
+                out->boxed |= (uint8_t)(1u << column);
+            }
+            column++;
         }
     }
     receiverColumn(in, out);

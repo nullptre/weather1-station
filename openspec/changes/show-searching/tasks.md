@@ -94,7 +94,7 @@ holds these planning artifacts, as the earlier changes' did.
 
 ## 3. The boxed column
 
-- [ ] 3.1 In the scene, as design.md's "Which columns are boxed" says.
+- [x] 3.1 In the scene, as design.md's "Which columns are boxed" says.
   - In `firmware/rx/scene.h`:
     - add `SceneUnit::searching`, true when the receiver is not tracking the unit;
     - add `SceneText::boxed`, a bit per table column;

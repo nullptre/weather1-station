@@ -36,10 +36,11 @@ static const char SCENE_DEGREE_SIGN = 0x7F;
 
 // One transmitter as the panel sees it.
 struct SceneUnit {
-    bool     heard;     // since boot; the rest is valid only then
-    Packet   packet;    // its last accepted packet
-    int16_t  rssi_dbm;  // that packet's RSSI
-    uint32_t age_s;     // since it was heard
+    bool     heard;      // since boot; the three below are valid only then
+    Packet   packet;     // its last accepted packet
+    int16_t  rssi_dbm;   // that packet's RSSI
+    uint32_t age_s;      // since it was heard
+    bool     searching;  // the receiver is not tracking it, heard or not
 };
 
 // Everything one scene is drawn from.
@@ -55,13 +56,20 @@ struct SceneInput {
     uint32_t  crc_failed;         // packets that failed the CRC
 };
 
+// The table's columns that are boxed, a bit each: bit c is the c-th built
+// transmitter's column, boxed when its unit is `searching`. By column, not by
+// unit ID, because display.cpp places by column
+// (_spec/receiver-display.md, "Showing a Search").
+static_assert(UNITS_BUILT <= 8, "SceneText::boxed has a bit per built transmitter");
+
 // The scene as strings, each line at most SCENE_COLUMNS wide.
 struct SceneText {
-    int8_t shown;           // the unit shown large, or -1 for none
-    char   temperature[8];  // the large reading: "-12.3", or "--.-"
-    char   humidity[4];     // "57", or "--"
-    char   table[SCENE_TABLE_LINES][SCENE_COLUMNS + 1];
-    char   counters[SCENE_COLUMNS + 1];
+    int8_t  shown;           // the unit shown large, or -1 for none
+    char    temperature[8];  // the large reading: "-12.3", or "--.-"
+    char    humidity[4];     // "57", or "--"
+    char    table[SCENE_TABLE_LINES][SCENE_COLUMNS + 1];
+    uint8_t boxed;           // the table's columns that are boxed, as above
+    char    counters[SCENE_COLUMNS + 1];
 };
 
 // The unit shown large: the candidate reading the lowest temperature, a tie

@@ -2,6 +2,7 @@
 
 #include "cc1101.h"
 #include "display.h"
+#include "led.h"
 #include "scene.h"
 
 static Ticks    refresh_period = 0;
@@ -94,16 +95,42 @@ static uint8_t accept(const Cc1101Rx &rx, ReceiverReport *report) {
     return (uint8_t)(1u << a.unit);
 }
 
+// The red LED through a search, flashed from inside the radio's wait for a sync
+// word so that the radio never stops listening for it
+// (_spec/receiver-display.md, "Showing a Search").
+static Ticks flash_from = 0;  // the listen's start, which the flashes count from
+static bool  flash_lit  = false;
+
+static void searchFlash(Ticks now) {
+    const bool lit = (Ticks)(now - flash_from) % RECEIVER_FLASH_PERIOD < RECEIVER_FLASH_LIT;
+    if (lit != flash_lit) {
+        ledSet(lit, false, false);
+        flash_lit = lit;
+    }
+}
+
+static void flashOff() {
+    if (flash_lit) {
+        ledSet(false, false, false);
+        flash_lit = false;
+    }
+}
+
 // The radio returns at the first sync word of any packet, so a listen re-arms
 // it until its end or until every unit it waits for is heard
 // (_spec/arrival-tracking.md, "When a Listen Ends").
 static void listen(const Listen &l, ReceiverReport *report) {
     report->listen  = l;
     uint8_t waiting = l.waits;
+    flash_from      = l.start;
 
     while (waiting != 0 && before(clockNow(), l.end)) {
-        Cc1101Rx rx;
-        if (!cc1101ReceiveWindow(l.end, &rx)) {
+        Cc1101Rx   rx;
+        const bool woke = cc1101ReceiveWindow(l.end, &rx, l.searches ? searchFlash : nullptr);
+        // Off whenever the radio returns, before anything that can sleep; the
+        // next call lights it again if a flash is still due.
+        flashOff();
+        if (!woke) {
             report->radio_failed = true;
             clockSleepUntil(l.end);
             break;

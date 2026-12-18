@@ -435,6 +435,105 @@ static void test_a_unit_found_again_before_the_refresh_is_not_searching() {
     TEST_ASSERT_TRUE(r.input.units[0].searching);
 }
 
+// --- The red LED through a search ----------------------------------------------
+
+struct RedCall {
+    Ticks tick;
+    bool  lit;
+};
+
+// The fake LED's calls from `first` on are exactly `expected`, each the red
+// alone or nothing.
+static void assertRedCalls(size_t first, const std::vector<RedCall> &expected) {
+    TEST_ASSERT_EQUAL_size_t(first + expected.size(), fake_led.calls.size());
+    for (size_t i = 0; i < expected.size(); i++) {
+        const FakeLedCall &call = fake_led.calls[first + i];
+        TEST_ASSERT_EQUAL_UINT32(expected[i].tick, call.tick);
+        TEST_ASSERT_EQUAL(expected[i].lit, call.red);
+        TEST_ASSERT_FALSE(call.green);
+        TEST_ASSERT_FALSE(call.blue);
+    }
+}
+
+// Unit 0's packet lands between flashes, so the radio returns once without
+// changing them; unit 1 is silent, so the search runs its full length.
+static void test_a_search_flashes_the_red_led_every_2_s_from_its_start() {
+    boot();
+    transmits(0, B + 1000, 1);
+    const ReceiverReport &search = step();
+    TEST_ASSERT_EQUAL_HEX8(U0 | U1, search.listen.searches);
+    TEST_ASSERT_EQUAL_HEX8(U0, search.heard);
+    TEST_ASSERT_EQUAL_UINT32(B + I1 + 2 * G, search.ended);
+
+    std::vector<RedCall> expected;
+    for (Ticks t = B; before(t, search.ended); t += RECEIVER_FLASH_PERIOD) {
+        const Ticks off = t + RECEIVER_FLASH_LIT;
+        expected.push_back({t, true});
+        expected.push_back({before(off, search.ended) ? off : search.ended, false});
+    }
+    assertRedCalls(0, expected);
+}
+
+static void test_the_red_led_is_off_when_the_searched_unit_is_heard_during_a_flash() {
+    boot();
+    const Ticks flash = B + 2 * RECEIVER_FLASH_PERIOD;
+    transmits(0, B + 1000, 1);
+    transmits(1, flash + 20, 1);
+    const ReceiverReport &search = step();
+    TEST_ASSERT_EQUAL_HEX8(U0 | U1, search.heard);
+    TEST_ASSERT_TRUE(before(search.ended, flash + RECEIVER_FLASH_LIT));
+
+    const size_t n = fake_led.calls.size();
+    assertRedCalls(n - 2, {{flash, true}, {search.ended, false}});
+}
+
+// Unit 0's packet lands 10 ticks into the second flash, and the search goes on
+// for unit 1.
+static void test_a_packet_during_a_flash_is_received_and_the_flash_resumes() {
+    boot();
+    const Ticks flash = B + RECEIVER_FLASH_PERIOD;
+    transmits(0, flash + 10, 1);
+    const ReceiverReport &search = step();
+    TEST_ASSERT_EQUAL_UINT8(1, search.arrival_count);
+    TEST_ASSERT_EQUAL_UINT32(flash + 10, search.arrivals[0].tick);
+
+    // Off when the radio returns, then lit again by the next call, the flash
+    // still due, until it ends; then the next one.
+    const Ticks back = flash + 10 + fake_radio.air_ticks + fake_radio.readout_ticks;
+    TEST_ASSERT_TRUE(before(back, flash + RECEIVER_FLASH_LIT));
+    const std::vector<RedCall> expected = {
+        {flash, true},
+        {back, false},
+        {back, true},
+        {flash + RECEIVER_FLASH_LIT, false},
+        {flash + RECEIVER_FLASH_PERIOD, true},
+    };
+    TEST_ASSERT_TRUE(fake_led.calls.size() >= 2 + expected.size());
+    for (size_t i = 0; i < expected.size(); i++) {
+        TEST_ASSERT_EQUAL_UINT32(expected[i].tick, fake_led.calls[2 + i].tick);
+        TEST_ASSERT_EQUAL(expected[i].lit, fake_led.calls[2 + i].red);
+    }
+    TEST_ASSERT_FALSE(fake_led.calls.back().red);
+}
+
+static void test_a_window_with_no_search_never_lights_the_red_led() {
+    bootTracking(3000, 10000);
+    fake_led.calls.clear();
+    transmits(0, 3000 + I0, 5, 1);
+    transmits(1, 10000 + I1, 5, 1);
+    runUntil(10000 + 5 * I1 + 5 * G);
+
+    uint32_t windows = 0;
+    for (size_t i = 1; i < reports.size(); i++) {
+        if (!reports[i].refreshed) {
+            TEST_ASSERT_EQUAL_HEX8(0, reports[i].listen.searches);
+            windows++;
+        }
+    }
+    TEST_ASSERT_TRUE(windows >= 10);  // five of each unit's, all heard
+    TEST_ASSERT_EQUAL_size_t(0, fake_led.calls.size());
+}
+
 // --- The watchdog --------------------------------------------------------------
 
 // Searches run their full length and every refresh runs to the panel's 20 s
@@ -485,6 +584,10 @@ int main() {
     RUN_TEST(test_a_unit_lost_after_a_failed_search_is_searching_with_its_last_packet);
     RUN_TEST(test_a_tracked_unit_that_missed_two_windows_is_not_searching);
     RUN_TEST(test_a_unit_found_again_before_the_refresh_is_not_searching);
+    RUN_TEST(test_a_search_flashes_the_red_led_every_2_s_from_its_start);
+    RUN_TEST(test_the_red_led_is_off_when_the_searched_unit_is_heard_during_a_flash);
+    RUN_TEST(test_a_packet_during_a_flash_is_received_and_the_flash_resumes);
+    RUN_TEST(test_a_window_with_no_search_never_lights_the_red_led);
     RUN_TEST(test_the_watchdog_is_fed_within_two_refresh_periods);
     RUN_TEST(test_the_uptime_keeps_counting_across_the_tick_wrap);
     return UNITY_END();

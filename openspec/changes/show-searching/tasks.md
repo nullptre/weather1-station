@@ -162,7 +162,7 @@ holds these planning artifacts, as the earlier changes' did.
   Verify:
   - `pio run -e rx`, `-e tx` and `-e experiments-rx` build.
   - `pio test -e native` passes with the existing receiver tests unchanged.
-- [ ] 4.3 In `firmware/rx/receiver.cpp`, flash the red LED through a search.
+- [x] 4.3 In `firmware/rx/receiver.cpp`, flash the red LED through a search.
   - Add `RECEIVER_FLASH_PERIOD`, 2048 ticks, and `RECEIVER_FLASH_LIT`, 51 ticks, to
     `receiver.h`, with a pointer to `_spec/receiver-display.md`, "Showing a Search".
   - `listen()` passes `searchFlash` when `l.searches` is not 0. `searchFlash` lights the

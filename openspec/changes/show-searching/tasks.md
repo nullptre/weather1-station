@@ -79,7 +79,7 @@ holds these planning artifacts, as the earlier changes' did.
 
 ## 2. The backoff
 
-- [ ] 2.1 In `firmware/rx/tracker.h`, make the last step of `TRACKER_BACKOFF_S` 6 h:
+- [x] 2.1 In `firmware/rx/tracker.h`, make the last step of `TRACKER_BACKOFF_S` 6 h:
   `{3600, 4 * 3600, 6 * 3600}`. Its comment already points to *Missing, Searching,
   Backing Off*.
 

@@ -27,7 +27,7 @@ static const Ticks    TRACKER_GUARD =
 // and the wait after each failed search: the first, the second, then every one
 // after (_spec/arrival-tracking.md, "Missing, Searching, Backing Off").
 static const uint8_t  TRACKER_MISSES_BEFORE_SEARCH = 3;
-static const uint32_t TRACKER_BACKOFF_S[] = {3600, 4 * 3600, 24 * 3600};
+static const uint32_t TRACKER_BACKOFF_S[] = {3600, 4 * 3600, 6 * 3600};
 static const uint8_t  TRACKER_BACKOFF_STEPS =
     sizeof(TRACKER_BACKOFF_S) / sizeof(TRACKER_BACKOFF_S[0]);
 

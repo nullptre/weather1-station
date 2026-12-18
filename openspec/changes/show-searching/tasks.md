@@ -141,7 +141,7 @@ holds these planning artifacts, as the earlier changes' did.
 
 ## 4. The red LED
 
-- [ ] 4.1 Move the LED out of `main.cpp`, as design.md's "The red LED" says.
+- [x] 4.1 Move the LED out of `main.cpp`, as design.md's "The red LED" says.
   - Add `firmware/rx/led.h` and `led.cpp` with `ledSet(red, green, blue)`. It is
     `setLed()`, with its comment on `digitalWrite()`.
   - `main.cpp` calls it for the blue in `setup()` and for the green blink.

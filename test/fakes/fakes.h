@@ -9,6 +9,7 @@
 #include "cc1101.h"
 #include "clock.h"
 #include "display.h"
+#include "led.h"
 #include "packet.h"
 #include "scene.h"
 #include "schedule.h"
@@ -119,6 +120,20 @@ struct FakeDisplay {
     std::vector<FakeRefresh> refreshes;
 };
 extern FakeDisplay fake_display;
+
+// --- LED (fake_led.cpp) --------------------------------------------------------
+
+struct FakeLedCall {
+    Ticks tick;  // the clock when it was called
+    bool  red;
+    bool  green;
+    bool  blue;
+};
+
+struct FakeLed {
+    std::vector<FakeLedCall> calls;  // every ledSet(), in order
+};
+extern FakeLed fake_led;
 
 // --- All of them ---------------------------------------------------------------
 

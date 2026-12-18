@@ -409,6 +409,22 @@ void epaperClearRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
     }
 }
 
+static void invertPixel(uint16_t x, uint16_t y) {
+    if (x >= EPAPER_WIDTH || y >= EPAPER_HEIGHT) {
+        return;
+    }
+    frame[y * ROW_BYTES + (x >> 3)] ^= (uint8_t)(0x80 >> (x & 7));
+}
+
+// invertFrame() at the size of a rectangle.
+void epaperInvertRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+    for (uint16_t dy = 0; dy < h; dy++) {
+        for (uint16_t dx = 0; dx < w; dx++) {
+            invertPixel(x + dx, y + dy);
+        }
+    }
+}
+
 // Bresenham. A negative coordinate becomes a uint16_t far past the panel, so
 // drawBlackPixel() drops it like any other pixel off the edge.
 void epaperDrawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {

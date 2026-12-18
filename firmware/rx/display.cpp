@@ -45,6 +45,21 @@ static const uint16_t TABLE_Y = COUNTERS_Y - LEADING - SCENE_TABLE_LINES * PITCH
 static const uint16_t TABLE_X = EPAPER_WIDTH - MARGIN_X - SCENE_TABLE_COLUMNS * FONT_WIDTH;
 static_assert(TABLE_X >= MARGIN_X, "the table must fit between the margins");
 
+// A boxed column is inverted, its header and its five values, from BOXED_PAD
+// before its field's 6 characters to BOXED_PAD past them, and from BOXED_ABOVE
+// rows above the header's cell to the last row of the °C line's cell. Why:
+// _spec/receiver-display.md, "Showing a Search". epaperShow() flips the whole
+// frame afterwards on alternate refreshes, so the box is always the opposite
+// polarity to the table around it.
+static const uint16_t BOXED_PAD   = 2;
+static const uint16_t BOXED_ABOVE = 1;
+static const uint8_t  BOXED_CHARS = SCENE_UNIT_COLUMNS - 1;  // the field less its space
+static_assert(2 * BOXED_PAD < FONT_WIDTH,
+              "the fields are one space apart, so two boxes must not meet, nor one reach a "
+              "neighbour's character or the labels");
+static_assert(BOXED_PAD <= BOX_MARGIN && BOXED_ABOVE <= BOX_MARGIN,
+              "a boxed column must stay inside the table's blank box");
+
 // The reading: the temperature's digits in FONT_LARGE and the humidity's in
 // FONT_DIGITS, each unit in FONT_UNITS drawn at its digits' y, which top-aligns
 // them (font.h). Each value is right-aligned in its field at the left margin,
@@ -94,6 +109,15 @@ static void clearBox(uint16_t x, uint16_t top, uint16_t end, uint16_t height) {
                     height + 2 * BOX_MARGIN);
 }
 
+// Invert the table's column `c`, as BOXED_PAD describes. Each field is
+// right-aligned, so its 6 characters end where the field does.
+static void invertColumn(uint8_t c) {
+    const uint16_t end = TABLE_X + (SCENE_LABEL_COLUMNS + (c + 1) * SCENE_UNIT_COLUMNS) * FONT_WIDTH;
+    epaperInvertRect(end - BOXED_CHARS * FONT_WIDTH - BOXED_PAD, TABLE_Y - BOXED_ABOVE,
+                     BOXED_CHARS * FONT_WIDTH + 2 * BOXED_PAD,
+                     BOXED_ABOVE + (SCENE_TABLE_LINES - 1) * PITCH + FONT_HEIGHT);
+}
+
 // Each refresh's seed for the pattern, from the nRF52840's RNG peripheral.
 // Nothing here brings up the SoftDevice; a change that does must switch to
 // sd_rand_application_vector_get().
@@ -130,8 +154,9 @@ bool displayShow(const SceneInput &input) {
     // starts left of MARGIN_X.
     const uint16_t counters_x = right - strlen(text.counters) * FONT_WIDTH;
 
-    // In layers: the pattern, a blank box under each piece of text, then the
-    // text. Why: _spec/receiver-display.md, "The Background Pattern".
+    // In layers: the pattern, a blank box under each piece of text, the text,
+    // then the boxed columns inverted. Why: _spec/receiver-display.md, "The
+    // Background Pattern" and "Showing a Search".
     epaperClear();
     patternDraw(patternStyle(rngSeed()), EPAPER_WIDTH, EPAPER_HEIGHT, epaperDrawLine);
 
@@ -148,6 +173,12 @@ bool displayShow(const SceneInput &input) {
         epaperDrawText(TABLE_X, TABLE_Y + l * PITCH, text.table[l], FONT_TEXT);
     }
     epaperDrawText(counters_x, COUNTERS_Y, text.counters, FONT_TEXT);
+
+    for (uint8_t c = 0; c < UNITS_BUILT; c++) {
+        if (text.boxed & (1u << c)) {
+            invertColumn(c);
+        }
+    }
 
     const bool shown = epaperShow(inverted);
     if (shown) {

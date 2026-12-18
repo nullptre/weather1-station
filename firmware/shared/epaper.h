@@ -82,6 +82,9 @@ void epaperFillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 // Clear a rectangle to white.
 void epaperClearRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 
+// Flip every pixel in a rectangle, black to white and white to black.
+void epaperInvertRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
+
 // Draw a 1 px black line from (x0, y0) to (x1, y1), either end possibly off the panel.
 void epaperDrawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1);
 

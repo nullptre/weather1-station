@@ -122,7 +122,7 @@ holds these planning artifacts, as the earlier changes' did.
   - a unit found again before the refresh is not `searching`.
 
   Verify: `pio test -e native` passes and `pio run -e rx` builds.
-- [ ] 3.3 Draw the box, as design.md's "Drawing the box" says.
+- [x] 3.3 Draw the box, as design.md's "Drawing the box" says.
   - In `firmware/shared/epaper.h` and `epaper.cpp`, add `epaperInvertRect()`. It flips
     every pixel in the rectangle and drops pixels off the panel.
   - In `firmware/rx/display.cpp`:

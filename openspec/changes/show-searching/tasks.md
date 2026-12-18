@@ -151,7 +151,7 @@ holds these planning artifacts, as the earlier changes' did.
   Verify:
   - `pio run -e rx` builds and `pio test -e native` passes.
   - `grep -n "digitalWrite(LED_" firmware/rx` finds only `led.cpp`.
-- [ ] 4.2 Give `cc1101ReceiveWindow()` its optional `waiting` function.
+- [x] 4.2 Give `cc1101ReceiveWindow()` its optional `waiting` function.
   - In `firmware/shared/cc1101.h` and `cc1101.cpp`, it is called on every pass of the wait
     for the sync word, with the tick that pass read, and never in the wait for the packet's
     end.

@@ -48,7 +48,21 @@ void fakeAirPacket(Ticks sync_tick, const Packet &packet, int16_t rssi_dbm, bool
     fakeAirBytes(sync_tick, buf, (uint8_t)len, crc_ok, rssi_dbm);
 }
 
-bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out) {
+// Move the clock to `target`. With `waiting`, call it once per tick on the way,
+// from now up to but not at `target`, as the driver's wait for the sync word
+// does at the tick's grain; without it, jump.
+static void waitUntil(Ticks target, void (*waiting)(Ticks now)) {
+    if (waiting == nullptr) {
+        clockSleepUntil(target);
+        return;
+    }
+    while (before(clockNow(), target)) {
+        waiting(clockNow());
+        fakeClockAdvance(1);
+    }
+}
+
+bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out, void (*waiting)(Ticks now)) {
     memset(out, 0, sizeof(*out));
     if (!fake_radio.present || !fake_radio.wakes) {
         return false;
@@ -66,7 +80,7 @@ bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out) {
     if (fake_radio.next_air < air.size() &&
         before(air[fake_radio.next_air].sync_tick, until)) {
         const FakeAirPacket &p = air[fake_radio.next_air++];
-        clockSleepUntil(p.sync_tick);
+        waitUntil(p.sync_tick, waiting);
         out->sync      = true;
         out->sync_tick = p.sync_tick;
         out->ended     = true;
@@ -78,7 +92,7 @@ bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out) {
         out->lqi      = 50;
         fakeClockAdvance(fake_radio.air_ticks + fake_radio.readout_ticks);
     } else {
-        clockSleepUntil(until);
+        waitUntil(until, waiting);
     }
 
     out->noise_dbm   = fake_radio.noise_dbm;

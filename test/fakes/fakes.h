@@ -66,7 +66,8 @@ struct FakeRadio {
 
     // Receiving. A window returns the first packet on the air whose sync word
     // arrives before its end, with the clock moved past the packet's air time
-    // and its read-out; with none, it returns at its end. A packet whose sync
+    // and its read-out; with none, it returns at its end. A window given a
+    // `waiting` function calls it once per tick until then. A packet whose sync
     // word arrives while no window is open is lost.
     bool                       wakes    = true;  // false: no window opens
     std::vector<FakeAirPacket> air;              // in sync-tick order

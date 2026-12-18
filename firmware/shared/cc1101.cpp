@@ -562,7 +562,7 @@ const char *cc1101SendResultText(Cc1101SendResult result) {
 // 50.8 ms.
 static const Ticks PACKET_END_TICKS = 52;
 
-bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out) {
+bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out, void (*waiting)(Ticks now)) {
     memset(out, 0, sizeof(*out));
 
     if (!present) {
@@ -596,11 +596,16 @@ bool cc1101ReceiveWindow(Ticks until, Cc1101Rx *out) {
     // compared by signed difference so that it holds across the wrap, and the
     // tick at which GDO0 rises is the packet's arrival time
     // (_spec/lessons-learned/time-is-counted-in-ticks.md).
-    while ((int32_t)(until - clockNow()) > 0) {
+    for (Ticks now = clockNow(); (int32_t)(until - now) > 0; now = clockNow()) {
         if (digitalRead(PIN_CC1101_GDO0) == HIGH) {
             out->sync      = true;
             out->sync_tick = clockNow();
             break;
+        }
+        // GDO0 is read again on the next pass, so a sync word that arrives
+        // while this runs is seen at most one pass late.
+        if (waiting != nullptr) {
+            waiting(now);
         }
     }
 
